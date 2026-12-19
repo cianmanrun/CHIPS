@@ -1,5 +1,5 @@
 {
-  "treasury": null,
+  "treasury": "9m83NDPUrYXomrE2X3ipPugn1x15ZRprcKJzjtdtYjVj",
   "totals": {
     "bagsDelivered": 0,
     "bagsOnTheWay": 0,
@@ -8,7 +8,9 @@
     "boxesSent": 0,
     "orders": 0,
     "feesUsd": 0,
-    "usdcIn": 0,
-    "spentUsd": 0
+    "usdcIn": 29.688787,
+    "spentUsd": 21.75,
+    "depositedSol": 0.505955858,
+    "claimedSol": 0
   }
 }

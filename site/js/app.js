@@ -160,13 +160,13 @@
     const t = st.totals;
 
     el.innerHTML = `
-      <a class="bank" href="/orders"><div class="top-k">Chip bank · ${st.coin.mint?'Orders':'Pre-launch'}</div><div class="v">${cnt('bank',t.bagsBought)}</div><div class="k">bags in paid office orders</div>
-        <div class="s">We count the individual bags inside each multipack.</div></a>
+      <a class="bank" href="/orders"><div class="top-k">Chip bank · ${st.coin.mint?'Orders':'Pre-launch'}</div><div class="v">${cnt('bank',t.bagsBought + (personalOrder()?.confirmed ? personalOrder().bags : 0))}</div><div class="k">bags in paid orders</div>
+        <div class="s">Each sealed multipack contains 40 individual bags.</div></a>
 
       <div class="minis">
         <div class="mini"><b>${cnt('deliv', t.bagsDelivered)}</b><span>Bags delivered</span></div>
         <div class="mini"><b>${cnt('way', t.bagsOnTheWay)}</b><span>Bags on the way</span></div>
-        <div class="mini"><b>${personalOrder() ? '0.50596 SOL' : st.coin.launched ? ((t.depositedSol || 0) + (t.claimedSol || 0)).toFixed(5)+' SOL' : cnt('fees', t.feesUsd, 'usd')}</b><span>SOL received</span></div>
+        <div class="mini"><b>${st.coin.launched ? ((t.depositedSol || 0) + (t.claimedSol || 0)).toFixed(5)+' SOL' : cnt('fees', t.feesUsd, 'usd')}</b><span>SOL received</span></div>
       </div>`;
   }
 
@@ -185,10 +185,10 @@
       <div class="facts"><div><span>Product</span><span class="num">$19.98</span></div>
       <div><span>Tax · free shipping</span><span class="num">$1.77</span></div>
       <div><span>Total</span><span class="num">21.75 USDC</span></div></div>
-      <p class="note">Personal delivery in Santa Clara, CA. No company receipt or endorsement is implied.</p></div>
+      <p class="note">Personal delivery in Santa Clara, CA. This is not a company order.</p></div>
       <div class="r private-pack"><img src="/img/chips-pack.png" alt="CHIPS packaging concept"><div><b>Santa Clara, CA</b><p>Private recipient · One box</p>
-      <p>${paid ? (a.confirmed ? 'Payment confirmed. Awaiting fulfillment.' : 'Awaiting merchant confirmation.') : 'Order created. No payment or shipment yet.'}</p>
-      ${paid ? ext('https://solscan.io/tx/'+a.payment, 'View payment') : ext('https://solscan.io/tx/'+a.deposit, 'View SOL deposit')}</div></div>`;
+      <p>${paid ? (a.confirmed ? 'Paid · 19 Dec 2026, 19:43 UTC. Awaiting fulfillment.' : 'Awaiting merchant confirmation.') : 'Order created. No payment or shipment yet.'}</p>
+      ${paid ? ext('https://solscan.io/tx/'+a.payment, 'View payment')+' · <a class="ext" href="/money">All transactions</a>' : ext('https://solscan.io/tx/'+a.deposit, 'View SOL deposit')}</div></div>`;
   }
   function nextBox(sel = '#nb') {
     const el = $(sel); if (!el) return;
@@ -497,7 +497,7 @@
       .map(([k, t]) => `<button class="${tx.type === k ? 'on' : ''}" data-tx="${k}">${t}<span>${n(d.counts[k])}</span></button>`).join('');
     const row = x => {
       const of = x.office ? office(x.office) : null;
-      const what = x.type === 'order' ? `${n(x.bags)} bags for ${esc(of.name)} · <a href="/order/${x.order}">order #${x.order}</a> · ${esc(x.orderNumber || '')}` : x.type === 'fee' ? (x.deposit ? 'Manual SOL deposit → purchase wallet' : 'pump.fun creator fees → treasury') : x.type === 'swap' ? `${(+x.sol).toFixed(4)} SOL → USDC on Jupiter` : x.type === 'burn' ? 'sent to the treasury, burned for good' : 'team wallet';
+      const what = x.type === 'order' && x.privateDelivery ? '<a href="/orders">40 bags · Personal delivery</a>' : x.type === 'order' ? `${n(x.bags)} bags for ${esc(of.name)} · <a href="/order/${x.order}">order #${x.order}</a> · ${esc(x.orderNumber || '')}` : x.type === 'fee' ? (x.deposit ? 'Manual SOL deposit → purchase wallet' : 'pump.fun creator fees → treasury') : x.type === 'swap' ? `${(+x.sol).toFixed(4)} SOL → USDC on Jupiter` : x.type === 'burn' ? 'sent to the treasury, burned for good' : 'team wallet';
       const amt = x.type === 'fee' ? `+${(+x.sol).toFixed(4)} SOL<small>${x.usd == null ? (x.deposit ? 'Deposited' : 'Claimed') : usd(x.usd)}</small>` : x.type === 'swap' ? `${usd(x.usd)}<small>USDC</small>` : x.type === 'order' ? `−${usd(x.usd)}<small>USDC</small>` : x.type === 'burn' ? `−${n(x.tokens)}<small>${esc(st.coin.ticker)} burned</small>` : `${(+x.sol).toFixed(4)} SOL`;
       return `<div class="txr t-${x.type}"><span class="tm"><b>${date(x.at)}</b>${time(x.at)}</span><span class="ty">${TXT[x.type][0]}</span><span class="wh"><b>${TXT[x.type][1]}</b><small>${what}</small></span><span class="am">${amt}</span><a class="lk" href="https://solscan.io/tx/${esc(x.sig)}" target="_blank" rel="noopener">Solscan${icon('ext')}</a></div>`;
     };
@@ -522,16 +522,16 @@
     const F = [
       [`<img src="${logo('pumpfun.svg')}" alt="">`, 'Trading', `Eligible trades in $CHIPS on pump.fun can generate creator fees.`, [st.coin.mint ? ext(st.coin.pumpUrl, `$${T()} on pump.fun`) : ext('https://pump.fun', 'pump.fun')], null],
       [icon('wallet'), 'Treasury', 'The creator collects fees and sends SOL to a separate purchase wallet. Each deposit links to Solscan. The transfer alone does not prove the source of funds.', [tre], [t.feesUsd, 'converted so far']],
-      [`<img src="${logo('usdc.svg')}" alt="">`, 'Swap to USDC', 'The plan is to swap SOL for USDC on Jupiter to pay for snacks.', [ext('https://jup.ag', 'Jupiter')], [t.usdcIn, 'swapped so far']],
+      [`<img src="${logo('usdc.svg')}" alt="">`, 'Swap to USDC', 'SOL is exchanged for USDC on Jupiter to pay for snacks.', [ext('https://jup.ag', 'Jupiter')], [t.usdcIn, 'swapped so far']],
       [`<img src="${logo('sp3nd-icon.svg')}" alt="">`, 'SP3ND quote', 'Check the full cost of the multipack, shipping, service fees and tax before checkout.', [ext('https://sp3nd.shop','SP3ND'),'<a class="ext" href="/orders">Orders</a>'],[t.spentUsd,'paid so far']],
-      [`<img src="${logo('amazon-word.svg')}" alt="" style="max-width:40px">`, 'Amazon', 'Select a sealed multipack that is available for delivery to the office. Count each bag once the order is confirmed.', [ext(st.pack.url, 'Browse multipacks')],null],
+      [`<img src="${logo('amazon-word.svg')}" alt="" style="max-width:40px">`, 'Amazon', 'SP3ND handles fulfillment. A payment is not a shipping confirmation.', [ext(st.pack.url, 'Browse multipacks')],null],
       [chipMark(), 'Delivery', 'A shipment counts as delivered when the carrier confirms it reached the address.', ['<a class="ext" href="/offices">Offices</a>'], null],
     ];
     $('#flow').innerHTML = F.map(([lo, h, p, links, amt]) => `<div class="fl"><span class="lo">${lo}</span><div><h4>${h}${amt != null && st.coin.launched ? `<span class="amt">${usd(Array.isArray(amt) ? amt[0] : amt)}${Array.isArray(amt) ? ' ' + amt[1] : ''}</span>` : ''}</h4><p>${p}</p><div class="rec">${links.join(' · ')}</div></div></div>`).join('');
   }
   function moneyPage() {
     $('#view').innerHTML = shell(`<section class="sec first">
-      ${head('How the money moves', 'The plan for turning creator fees into potato chips. The ledger below tracks confirmed transfers.')}
+      ${head('How the money moves', 'The first checkout used a manual SOL deposit. The transfer verifies funding, not its origin.')}
       <div class="flow" id="flow"></div>
     </section>
     <section class="sec">${head('Transactions', 'Confirmed treasury activity, newest first. Select a transaction to check it on Solscan.')}

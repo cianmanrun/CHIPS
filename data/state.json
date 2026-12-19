@@ -1,14 +1,21 @@
 {
-  "personalOrder": {"deposit": "5H7CF1mtKiNW2h1oFVSn3ACXYacQkVR6oppQjyK7w4UBbePA87jqk5QouJKEr6zyEK6FV117E18rM5NuiGp2CfZ4", "payment": null, "confirmed": false},
+  "personalOrder": {
+    "deposit": "5H7CF1mtKiNW2h1oFVSn3ACXYacQkVR6oppQjyK7w4UBbePA87jqk5QouJKEr6zyEK6FV117E18rM5NuiGp2CfZ4",
+    "payment": "3zQ9AZ7Mtvqis3929wofNDdSwdxZo7qvAP8MsPqRGuG4vVBvwM72NjtznLwbJpbhoFZ5MSbCG4K17bgvEBAajQ3X",
+    "confirmed": true,
+    "swap": "25TaRLjYRmuPJQAQ64PvAsb4wmfU6eR7a837kYxJcBTXW24L4ZCdkrMhyVSgH2S1GtZwjqfdyoPu7NbqXDnkueyp",
+    "paidAt": "2026-12-19T19:43:21.434Z",
+    "bags": 40
+  },
   "coin": {
     "name": "CHIPS",
     "ticker": "CHIPS",
     "mint": "EyrxoJbqA8CB9mpMFJCG7jPPo3zwTTiXBSueZa8bpump",
-    "launched": false,
+    "launched": true,
     "pumpUrl": "https://pump.fun/coin/EyrxoJbqA8CB9mpMFJCG7jPPo3zwTTiXBSueZa8bpump"
   },
   "xUrl": "https://x.com/WeShipChips",
-  "treasury": null,
+  "treasury": "9m83NDPUrYXomrE2X3ipPugn1x15ZRprcKJzjtdtYjVj",
   "totals": {
     "bagsDelivered": 0,
     "bagsOnTheWay": 0,
@@ -17,8 +24,10 @@
     "boxesSent": 0,
     "orders": 0,
     "feesUsd": 0,
-    "usdcIn": 0,
-    "spentUsd": 0
+    "usdcIn": 29.688787,
+    "spentUsd": 21.75,
+    "depositedSol": 0.505955858,
+    "claimedSol": 0
   },
   "offices": [
     {
