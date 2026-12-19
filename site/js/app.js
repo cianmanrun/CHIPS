@@ -132,7 +132,7 @@
       <div class="bankrow" id="totals"></div>
 
       <section class="sec">
-        ${head('Next order', st.coin.launched ? 'Only offices that accept food deliveries enter the shipping queue.' : 'NVIDIA is first on the proposed route. Each shipment depends on the office accepting food deliveries.', more('/orders', 'Order details'))}
+        ${head(personalOrder() ? 'First order' : 'Next order', personalOrder() ? 'One sealed multipack for a private recipient in Santa Clara.' : st.coin.launched ? 'Only offices that accept food deliveries enter the shipping queue.' : 'NVIDIA is first on the proposed route. Each shipment depends on the office accepting food deliveries.', more('/orders', 'Order details'))}
         <div class="nb" id="nb"></div>
         ${prodStrip()}
       </section>
@@ -160,19 +160,39 @@
     const t = st.totals;
 
     el.innerHTML = `
-      <a class="bank" href="/orders"><div class="top-k">Chip bank · ${st.coin.mint?'Orders':'Pre-launch'}</div><div class="v">${cnt('bank',t.bagsBought)}</div><div class="k">bags of chips bought with creator fees</div>
+      <a class="bank" href="/orders"><div class="top-k">Chip bank · ${st.coin.mint?'Orders':'Pre-launch'}</div><div class="v">${cnt('bank',t.bagsBought)}</div><div class="k">bags in paid office orders</div>
         <div class="s">We count the individual bags inside each multipack.</div></a>
 
       <div class="minis">
         <div class="mini"><b>${cnt('deliv', t.bagsDelivered)}</b><span>Bags delivered</span></div>
         <div class="mini"><b>${cnt('way', t.bagsOnTheWay)}</b><span>Bags on the way</span></div>
-        <div class="mini"><b>${st.coin.launched ? ((t.depositedSol || 0) + (t.claimedSol || 0)).toFixed(5)+' SOL' : cnt('fees', t.feesUsd, 'usd')}</b><span>SOL received</span></div>
+        <div class="mini"><b>${personalOrder() ? '0.50596 SOL' : st.coin.launched ? ((t.depositedSol || 0) + (t.claimedSol || 0)).toFixed(5)+' SOL' : cnt('fees', t.feesUsd, 'usd')}</b><span>SOL received</span></div>
       </div>`;
   }
 
   // The next proposed shipment remains separate from confirmed purchases.
+  // Only aggregate purchase data is public. A personal handoff is not an office shipment.
+  function personalOrder() {
+    return st.personalOrder;
+  }
+  function handoff() {
+    const a = personalOrder();
+    if (!a) return '';
+    const paid = a.payment && /^[1-9A-HJ-NP-Za-km-z]{85,88}$/.test(a.payment);
+    const state = paid ? (a.confirmed ? 'Paid to SP3ND' : 'Payment sent') : 'Awaiting payment';
+    return `<div class="l"><div class="no">SP3ND · #001 <span class="state go">${state}</span></div>
+      <div class="big">40</div><div class="of">Lay’s Classic · 1 oz bags</div>
+      <div class="facts"><div><span>Product</span><span class="num">$19.98</span></div>
+      <div><span>Tax · free shipping</span><span class="num">$1.77</span></div>
+      <div><span>Total</span><span class="num">21.75 USDC</span></div></div>
+      <p class="note">Personal delivery in Santa Clara, CA. No company receipt or endorsement is implied.</p></div>
+      <div class="r private-pack"><img src="/img/chips-pack.png" alt="CHIPS packaging concept"><div><b>Santa Clara, CA</b><p>Private recipient · One box</p>
+      <p>${paid ? (a.confirmed ? 'Payment confirmed. Awaiting fulfillment.' : 'Awaiting merchant confirmation.') : 'Order created. No payment or shipment yet.'}</p>
+      ${paid ? ext('https://solscan.io/tx/'+a.payment, 'View payment') : ext('https://solscan.io/tx/'+a.deposit, 'View SOL deposit')}</div></div>`;
+  }
   function nextBox(sel = '#nb') {
     const el = $(sel); if (!el) return;
+    if (personalOrder()) { el.innerHTML = handoff(); return; }
     const x = st.next, open = x.ordering || [];
     if (st.coin.launched && !x.office) {
       el.innerHTML = '<div class="l"><div class="no">NEXT SHIPMENT</div><p>No approved destinations remaining. Funds carry forward.</p></div>';
@@ -225,6 +245,10 @@
   async function loadOrders(limit) {
     let d; try { d = await (await fetch(`/api/orders?status=all&limit=${limit - 1}`, { cache: 'no-cache' })).json(); } catch { return; }
     const el = $('#olist'); if (!el || page?.kind !== 'home') return;
+    if (personalOrder() && !d.items.length) {
+      el.innerHTML = '<a class="orow cur" href="/orders"><span class="no">#1</span><span class="w"><b>Santa Clara</b><span>Private delivery</span></span><span class="who"><b>Lay’s Classic · 40 bags</b></span><span class="dk">21.75 USDC</span><span class="stp s-planned">'+(personalOrder().confirmed ? 'Paid' : personalOrder().payment ? 'Payment sent' : 'Awaiting payment')+'</span></a>';
+      return;
+    }
     el.innerHTML = [d.current,...d.items].filter(Boolean).map(orderRow).join('') || `<div class="empty">${chipMark()}<b>No orders yet</b>Our first receipt will appear here after checkout.</div>`;
     animateCounts();
   }
@@ -300,7 +324,7 @@
   function ordersPage() {
     of_ = ofq();
     $('#view').innerHTML = shell(`<section class="sec first" id="oall">
-        ${head('Orders', 'Every purchase will show the office, the number of snack bags and the funds that paid for them.')}
+        ${head('Orders', personalOrder() ? 'Track the first checkout separately from company shipments.' : 'Every purchase will show the office, the number of snack bags and the funds that paid for them.')}
         <div class="nb" id="nb"></div>
         <div class="obar" id="obar">
           <div class="txtabs otabs" id="otabs"></div>
@@ -327,6 +351,13 @@
     $('#ooffice').addEventListener('change', e => { of_.office = e.target.value; of_.page = 1; e.target.blur(); ordersList(true); });
     $('#ogo').addEventListener('submit', e => { e.preventDefault(); const v = parseInt($('#ogon').value.replace(/\D/g, ''), 10); if (v >= 1) go('/order/' + v); });
     page = { kind: 'orders', refresh() { nextBox(); ordersList(); } };
+    if (personalOrder() && !of_.office && !st.totals.orders) {
+      $('#obar').style.display = 'none';
+      $('#osum').textContent = 'Office shipments are listed separately. No office shipments yet.';
+      $('#olist').innerHTML = '<div class="empty">'+chipMark()+'<b>Office delivery history</b>Confirmed office deliveries will appear here.</div>';
+      nextBox();
+      return;
+    }
     if (!st.totals.orders && !st.coin.launched) {
       $('#obar').hidden = true;
       $('#obar').style.display='none';

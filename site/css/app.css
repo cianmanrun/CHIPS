@@ -820,3 +820,8 @@ img.snack { object-fit:cover; clip-path:inset(0); object-position:center; mix-bl
 @media(max-width:365px){.top .buy img{height:14px}.top .buy{gap:4px}.top .social,.top .buy{white-space:nowrap}.top .logo{gap:5px}.top .buy{font-size:12px;padding:0 7px}.top .social {gap:7px}.top .ca {font-size:11px}}
 .top button.ca { min-height: 36px; text-decoration: underline dotted; text-underline-offset: 3px; }
 @media(max-width:365px){.top .social:has(button.ca) .buy img{display:none}.top button.ca{font-size:10px}}
+
+.nb .r.private-pack {display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; gap:14px; padding:20px}
+.nb .private-pack img {width:154px; height:163px; object-fit:contain}
+.nb .private-pack b {font-size:21px}
+.nb .private-pack p {font-size:14px; margin:5px 0 9px; line-height:1.4}
