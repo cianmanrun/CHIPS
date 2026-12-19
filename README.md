@@ -1,6 +1,6 @@
 # CHIPS
 
-[Project site](https://cianmanrun.github.io/CHIPS/)
+[Project site](https://weshipchips.fun/)
 
 An independent proposal to fund potato chip deliveries to AI teams with creator fees. The public directory shows proposed destinations. It does not represent partnerships or confirmed deliveries.
 
