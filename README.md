@@ -4,7 +4,7 @@
 
 An independent proposal to fund potato chip deliveries to AI teams with creator fees. The public directory shows proposed destinations. It does not represent partnerships or confirmed deliveries.
 
-This is a pre-launch frontend. The contract and X account are unset. There are no purchases, payments or fulfillment integrations running. The packaging is a concept. Public office descriptions, credits and map tiles support the directory.
+This is a pre-launch frontend. Follow [@WeShipChips](https://x.com/WeShipChips) on X. The contract address is pending. There are no purchases, payments or fulfillment integrations running. The packaging is a concept. Public office descriptions, credits and map tiles support the directory.
 
 ## Local preview
 
