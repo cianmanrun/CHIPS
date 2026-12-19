@@ -1,4 +1,5 @@
 import {createHash,randomUUID} from 'node:crypto'
+import {PublicKey} from '@solana/web3.js'
 import {DatabaseSync} from 'node:sqlite'
 
 export function check(ok, code) {
@@ -14,7 +15,11 @@ export function units(x) {
   return n
 }
 export function validate(c, offices) {
-  check(c.dedicatedCreator === true, 'DEDICATED_CREATOR_REQUIRED')
+  check(['manual','creator'].includes(c.fundingMode??'creator'),'FUNDING_MODE')
+  if(c.fundingMode==='manual'){
+    check(typeof c.fundingSender==='string' && c.fundingSender!==c.treasury &&
+      PublicKey.isOnCurve(new PublicKey(c.fundingSender)) && c.fundingSender!==String(PublicKey.default),'FUNDING_SENDER')
+  }else check(c.dedicatedCreator === true, 'DEDICATED_CREATOR_REQUIRED')
   check(/^[A-Z0-9]{10}$/.test(c.asin), 'ASIN')
   for (const k of ['bags','minClaimLamports','reserveLamports','maxOrder','maxDaily','minUsdPerSol','minCheckout','maxSwapLamports'])
     check(positive(c[k]), 'CONFIG_' + k)
@@ -31,7 +36,7 @@ export function validate(c, offices) {
   check(/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(c.email),'EMAIL')
 }
 export function fresh(c) {
-  return {mint:c.mint,treasury:c.treasury,credits:0,lamports:0,entries:[],boxes:[],cursor:0}
+  return {mint:c.mint,treasury:c.treasury,fundingMode:c.fundingMode??'creator',fundingSender:c.fundingSender,credits:0,lamports:0,entries:[],boxes:[],cursor:0}
 }
 // One writer for the entire operation. No order POST occurs until its key
 // and payload fingerprint are durable. No broadcast until bytes are durable.
@@ -89,6 +94,8 @@ const registrationPermits=new WeakMap()
 // A lost response is ambiguous. Never create a second registration on restart.
 export async function step(s,c,io,now=Date.now()) {
   check(s.mint===c.mint && s.treasury===c.treasury,'IDENTITY')
+  check((s.fundingMode??'creator')===(c.fundingMode??'creator') &&
+    (c.fundingMode!=='manual'||s.fundingSender===c.fundingSender),'FUNDING_CHANGED')
   if(s.retryAt>now && !s.pending)return 'retry scheduled'
   try{
     const result=await advance(s,c,io,now)
@@ -153,13 +160,35 @@ async function advance(s,c,io,now) {
     return 'tracking'
   }
   const hour=Math.floor(now/3600000)
-  if(s.claimHour==null || s.claimHour<hour){
+  if(c.fundingMode==='manual'){
+    if(!s.depositScanAt || now-s.depositScanAt>=30000){
+      const {rows,newest}=await io.deposits(s.depositCursor)
+      const known=new Set(s.entries.map(e=>e.sig))
+      let total=s.lamports
+      const incoming=[]
+      for(const row of rows){
+        if(known.has(row.sig))continue
+        check(row.type==='deposit' && positive(row.lamports) && Number.isSafeInteger(total+row.lamports),'DEPOSIT_AMOUNT')
+        total+=row.lamports
+        incoming.push(row)
+        known.add(row.sig)
+      }
+      s.lamports=total
+      s.entries.push(...incoming)
+      s.depositCursor=newest
+      s.depositScanAt=now
+      if(incoming.length)return 'deposits recorded'
+    }
+  }else if(s.claimHour==null || s.claimHour<hour){
     const tx=await io.claim()
     s.claimHour=hour
     if(tx){ s.pending={...tx,kind:'fee'}; return 'claim prepared' }
   }
-  if(s.lamports>=c.minClaimLamports){
-    const amount=Math.min(s.lamports,c.maxSwapLamports)
+  let spendable=s.lamports
+  if(c.fundingMode==='manual' && spendable>=c.minClaimLamports)
+    spendable=Math.min(spendable,Math.max(0,await io.balance()-c.reserveLamports-5000000))
+  if(spendable>=c.minClaimLamports){
+    const amount=Math.min(spendable,c.maxSwapLamports)
     s.pending={...await io.swap(amount),amount,kind:'swap'}
     return 'swap prepared'
   }

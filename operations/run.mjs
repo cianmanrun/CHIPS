@@ -2,6 +2,7 @@ import {readFileSync,statSync,realpathSync,existsSync} from 'node:fs'
 import {join,dirname,isAbsolute,relative} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {setTimeout as wait} from 'node:timers/promises'
+import {deposits} from './deposits.mjs'
 import {sourceFor,readFees} from './fee-source.mjs'
 import {Keypair,PublicKey} from '@solana/web3.js'
 import {fresh,locked,step,validate,check,digest} from './engine.mjs'
@@ -64,6 +65,11 @@ async function main(mode='--doctor'){
   if(mode==='--check'){
     const conn=connection(env.SOLANA_RPC)
     const pump=await checkChain(conn,config)
+    if(config.fundingMode==='manual'){
+      const {rows}=await deposits(conn,config)
+      console.log('Manual SOL deposits:',rows.length,'Total lamports:',rows.reduce((n,r)=>n+BigInt(r.lamports),0n).toString())
+      return
+    }
     const mint=new PublicKey(config.mint)
     const source=await sourceFor(conn,mint,new PublicKey(config.treasury))
     const fees=await readFees(pump,mint,source)
@@ -74,6 +80,7 @@ async function main(mode='--doctor'){
   if(mode==='--status')return locked(file,s=>console.log({
     hold:s.hold||null,creditsMicroUSDC:s.credits,unconvertedLamports:s.lamports,
     payments:s.boxes.length,pending:s.pending?.sig||null,review:!!s.active,
+    lastDepositScan:s.depositScanAt?new Date(s.depositScanAt).toISOString():null,
     lastCheck:s.claimHour==null?null:new Date(s.claimHour*3600000).toISOString(),
     retryAfter:s.retryAt?new Date(s.retryAt).toISOString():null,
     checkout:s.active?.registering?'checking payment registration':s.active?.prepared?'prepared':null

@@ -24,7 +24,8 @@ export function project(root,d){
     seen.add(e.sig)
     const row={type:e.type,at:e.at,sig:e.sig,networkFee:e.networkFee}
     txs.push(row)
-    if(e.type==='fee'){
+    if(e.type==='fee'||e.type==='deposit'){
+      if(e.type==='deposit'){row.type='fee';row.deposit=true}
       assert(pos(e.lamports))
       lamports+=e.lamports
       row.sol=e.lamports/1e9
@@ -74,7 +75,7 @@ export function project(root,d){
   }
   assert(orders.length===d.boxes.length)
   const spent=d.boxes.reduce((a,b)=>a+b.cost,0)
-  Object.assign(t,{claimedSol:d.entries.filter(e=>e.type==='fee').reduce((n,e)=>n+e.lamports,0)/1e9,feesUsd:usd(spent+available),usdcIn:usd(spent+available),spentUsd:usd(spent),orders:orders.length})
+  Object.assign(t,{depositedSol:d.entries.filter(e=>e.type==='deposit').reduce((n,e)=>n+e.lamports,0)/1e9,claimedSol:d.entries.filter(e=>e.type==='fee').reduce((n,e)=>n+e.lamports,0)/1e9,feesUsd:usd(spent+available),usdcIn:usd(spent+available),spentUsd:usd(spent),orders:orders.length})
   Object.assign(st.next,{number:orders.length+1,queue:d.queue,office:d.queue[0]||null,
     collectedUsd:usd(available),review:d.review===true,paused:d.paused===true})
   for(const o of st.offices){

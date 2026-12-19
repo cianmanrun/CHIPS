@@ -2,6 +2,8 @@
   "mint": "",
   "treasury": "",
   "payee": "",
+  "fundingMode": "manual",
+  "fundingSender": "",
   "dedicatedCreator": false,
   "asin": "B072M1NC4M",
   "bags": 40,

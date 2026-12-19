@@ -138,7 +138,7 @@
       </section>
 
       <section class="sec">
-        ${head('Orders', 'Follow each purchase from the first creator fee to the shipping receipt.', more('/orders', 'All orders'))}
+        ${head('Orders', 'Follow each purchase from the first deposit to the shipping receipt.', more('/orders', 'All orders'))}
         <div class="olist" id="olist"></div>
       </section>
 
@@ -166,7 +166,7 @@
       <div class="minis">
         <div class="mini"><b>${cnt('deliv', t.bagsDelivered)}</b><span>Bags delivered</span></div>
         <div class="mini"><b>${cnt('way', t.bagsOnTheWay)}</b><span>Bags on the way</span></div>
-        <div class="mini"><b>${st.coin.launched ? (t.claimedSol || 0).toFixed(5)+' SOL' : cnt('fees', t.feesUsd, 'usd')}</b><span>Creator fees collected</span></div>
+        <div class="mini"><b>${st.coin.launched ? ((t.depositedSol || 0) + (t.claimedSol || 0)).toFixed(5)+' SOL' : cnt('fees', t.feesUsd, 'usd')}</b><span>SOL received</span></div>
       </div>`;
   }
 
@@ -187,7 +187,7 @@
         <div class="big">${cnt('nb' + sel, bags)}</div><div class="of">bags of chips funded</div>
         <div class="clock">${x.at && st.coin.launched ? until(x.at) : ''}</div>
         <div class="facts">
-          <div><span>${st.coin.launched?'Unspent USDC':'Fees collected'}</span><span class="num">${cnt('nbf' + sel, x.collectedUsd,'usd')}</span></div>
+          <div><span>${st.coin.launched?'Unspent USDC':'Funding received'}</span><span class="num">${cnt('nbf' + sel, x.collectedUsd,'usd')}</span></div>
           <div><span>Product</span><span class="num">Lay’s Classic · ${st.pack.bags} bags</span></div>
           <div><span>Checkout currency</span><span class="num">USDC</span></div>
         </div>
@@ -217,7 +217,7 @@
       <span class="w"><b>${o.current ? (st.coin.launched ? 'Now' : 'First order') : date(o.at)}</b><span>${o.current ? (st.coin.launched ? `order in ${until(o.at)}` : 'starts at launch') : window_(o)}</span></span>
       <span class="who">${of && o.status !== 'carried' ? `<span class="m"><img src="${logo(of.mark)}" alt=""></span><span><b>${esc(of.name)}</b><small>${esc(coName(of))}${o.current ? ' · next in line' : ''}</small></span>` : `<span class="m">${chipMark()}</span><span><b>Carried over</b><small>below checkout total</small></span>`}</span>
       <span class="dk"><b>${cnt('or' + o.n, o.bags)}</b><small>${o.current ? 'bags so far' : o.status === 'shipped' && o.shipped < o.bags ? `bags, ${n(o.shipped)} shipped` : 'bags'}</small></span>
-      <span class="fee"><b>${cnt('of' + o.n, o.feesUsd, 'usd')}</b><small>converted · ${o.claims} ${o.claims === 1 ? 'claim' : 'claims'}</small></span>
+      <span class="fee"><b>${cnt('of' + o.n, o.feesUsd, 'usd')}</b><small>converted · ${o.claims} ${o.claims === 1 ? 'deposit' : 'deposits'}</small></span>
       <span class="stp s-${o.status}">${STATUS[o.status] || esc(o.status)}</span>
     </a>`;
   }
@@ -300,7 +300,7 @@
   function ordersPage() {
     of_ = ofq();
     $('#view').innerHTML = shell(`<section class="sec first" id="oall">
-        ${head('Orders', 'Every purchase will show the office, the number of snack bags and the creator fees that paid for them.')}
+        ${head('Orders', 'Every purchase will show the office, the number of snack bags and the funds that paid for them.')}
         <div class="nb" id="nb"></div>
         <div class="obar" id="obar">
           <div class="txtabs otabs" id="otabs"></div>
@@ -350,14 +350,14 @@
       const d = await r.json(), o = d.order, of = o.office ? office(o.office) : null;
       const title = o.current ? `${n(o.bags)} bags so far` : o.status === 'carried' ? 'Carried over to the next order' : `${n(o.bags)} bags of chips for ${esc(coName(of))} · ${esc(of.name)}`;
       const cards = o.current
-        ? [[n(o.bags), 'bags of chips paid for so far', 'y'], [usd(o.feesUsd), `converted to USDC in this window (${o.claims} ${o.claims === 1 ? 'claim' : 'claims'})`], [usd(o.fundUsd), 'available for bags, incl. earlier windows'], [`${esc(of.name)}`, `${esc(coName(of))}, next in line`]]
+        ? [[n(o.bags), 'bags of chips paid for so far', 'y'], [usd(o.feesUsd), `converted to USDC in this window (${o.claims} ${o.claims === 1 ? 'deposit' : 'deposits'})`], [usd(o.fundUsd), 'available for bags, incl. earlier windows'], [`${esc(of.name)}`, `${esc(coName(of))}, next in line`]]
         : o.status === 'carried'
           ? [['0', 'bags purchased', ''], [usd(o.feesUsd), `converted to USDC in this window (${o.claims})`], [usd(o.leftUsd), `went into order #${o.n + 1}`], ['—', 'no office']]
-          : [[n(o.bags), 'bags of chips bought', 'y'], [usd(o.feesUsd), `converted to USDC in this window (${o.claims} ${o.claims === 1 ? 'claim' : 'claims'})`], [usd(o.spentUsd || o.fundUsd), o.spentUsd ? 'paid to SP3ND in USDC' : 'set aside for it'], [`${esc(of.name)}`, `${esc(coName(of))}, in turn`]];
+          : [[n(o.bags), 'bags of chips bought', 'y'], [usd(o.feesUsd), `converted to USDC in this window (${o.claims} ${o.claims === 1 ? 'deposit' : 'deposits'})`], [usd(o.spentUsd || o.fundUsd), o.spentUsd ? 'paid to SP3ND in USDC' : 'set aside for it'], [`${esc(of.name)}`, `${esc(coName(of))}, in turn`]];
       // the window's fee claims, 20 a page, then the receipt's totals
       const c = d.claims, m = d.money, ln = (k, v, cls = '') => `<div class="ln ${cls}"><span>${k}</span><i></i><b>${v}</b></div>`;
       cpage = c.page;
-      const claimRows = c.items.map(x => `<div class="pay"><span>${date(x.at)}, ${time(x.at)} · Fees claimed</span><b>+${(+x.sol).toFixed(4)} SOL</b><span class="why">${x.usd == null ? "SOL claim" : usd(x.usd)}</span><a href="https://solscan.io/tx/${esc(x.sig)}" target="_blank" rel="noopener">Solscan ↗</a></div>`).join('');
+      const claimRows = c.items.map(x => `<div class="pay"><span>${date(x.at)}, ${time(x.at)} · SOL received</span><b>+${(+x.sol).toFixed(4)} SOL</b><span class="why">${x.usd == null ? "SOL claim" : usd(x.usd)}</span><a href="https://solscan.io/tx/${esc(x.sig)}" target="_blank" rel="noopener">Solscan ↗</a></div>`).join('');
       const pager = c.pages > 1 ? `<div class="txpages cpages"><button data-cp="${c.page - 1}" ${c.page === 1 ? 'disabled' : ''}>← Newer</button><span>${c.page} / ${c.pages}</span><button data-cp="${c.page + 1}" ${c.page === c.pages ? 'disabled' : ''}>Older →</button><span class="of">${n(c.total)} claims</span></div>` : '';
       const moneyRows = [
         ln(`Converted to USDC in this window`, usd(m.feesUsd)),
@@ -379,8 +379,8 @@
               : `<h2 class="sub2">What we bought</h2><div class="stack-l">${d.boxes.map(b => `<div>${label(b, office(b.office), d.treasury)}<p style="margin-top:12px">${more(`/box/${b.id}`, `SP3ND order #${b.id}, step by step`)}</p></div>`).join('')}</div>`}
           </div>
           <div class="side-r">
-            <div class="receipt small-r"><div class="lh2">FEES IN THIS WINDOW</div>
-              ${claimRows || '<div class="small">No fee claims in this window yet.</div>'}
+            <div class="receipt small-r"><div class="lh2">FUNDING IN THIS WINDOW</div>
+              ${claimRows || '<div class="small">No deposits in this window yet.</div>'}
               ${pager}
               <div class="sep"></div>
               ${moneyRows}
@@ -456,21 +456,21 @@
 
   // ---------------- transactions ----------------
   const tx = { type: 'all', page: 1 }; let txRequest = 0;
-  const TXT = { fee: ['Fees in', 'Creator fees claimed from pump.fun'], swap: ['Swap', 'SOL swapped to USDC on Jupiter'], team: ['Team', 'Team share'], order: ['Chips', 'Paid to SP3ND for chips'], burn: ['Burn', `$${st.coin.ticker} burned by the treasury`] };
+  const TXT = { fee: ['Funding', 'SOL received by the purchase wallet'], swap: ['Swap', 'SOL swapped to USDC on Jupiter'], team: ['Team', 'Team share'], order: ['Chips', 'Paid to SP3ND for chips'], burn: ['Burn', `$${st.coin.ticker} burned by the treasury`] };
   async function loadTx() {
     const ticket=++txRequest;
     let d; try { d = await (await fetch(`/api/transactions?type=${tx.type}&page=${tx.page}&limit=25`, { cache: 'no-cache' })).json(); } catch { return; }
     if (!$('#txlist') || ticket!==txRequest) return;
     tx.page = d.page;
-    $('#txtabs').innerHTML = [['all', 'All'], ['fee', 'Fees in'], ['swap', 'Swaps'], ['order', 'Chip orders']].concat(d.counts.burn ? [['burn', 'Burns']] : []).concat(d.counts.team ? [['team', 'Team']] : [])
+    $('#txtabs').innerHTML = [['all', 'All'], ['fee', 'Funding'], ['swap', 'Swaps'], ['order', 'Chip orders']].concat(d.counts.burn ? [['burn', 'Burns']] : []).concat(d.counts.team ? [['team', 'Team']] : [])
       .map(([k, t]) => `<button class="${tx.type === k ? 'on' : ''}" data-tx="${k}">${t}<span>${n(d.counts[k])}</span></button>`).join('');
     const row = x => {
       const of = x.office ? office(x.office) : null;
-      const what = x.type === 'order' ? `${n(x.bags)} bags for ${esc(of.name)} · <a href="/order/${x.order}">order #${x.order}</a> · ${esc(x.orderNumber || '')}` : x.type === 'fee' ? 'pump.fun creator fees → treasury' : x.type === 'swap' ? `${(+x.sol).toFixed(4)} SOL → USDC on Jupiter` : x.type === 'burn' ? 'sent to the treasury, burned for good' : 'team wallet';
-      const amt = x.type === 'fee' ? `+${(+x.sol).toFixed(4)} SOL<small>${x.usd == null ? "Claimed" : usd(x.usd)}</small>` : x.type === 'swap' ? `${usd(x.usd)}<small>USDC</small>` : x.type === 'order' ? `−${usd(x.usd)}<small>USDC</small>` : x.type === 'burn' ? `−${n(x.tokens)}<small>${esc(st.coin.ticker)} burned</small>` : `${(+x.sol).toFixed(4)} SOL`;
+      const what = x.type === 'order' ? `${n(x.bags)} bags for ${esc(of.name)} · <a href="/order/${x.order}">order #${x.order}</a> · ${esc(x.orderNumber || '')}` : x.type === 'fee' ? (x.deposit ? 'Manual SOL deposit → purchase wallet' : 'pump.fun creator fees → treasury') : x.type === 'swap' ? `${(+x.sol).toFixed(4)} SOL → USDC on Jupiter` : x.type === 'burn' ? 'sent to the treasury, burned for good' : 'team wallet';
+      const amt = x.type === 'fee' ? `+${(+x.sol).toFixed(4)} SOL<small>${x.usd == null ? (x.deposit ? 'Deposited' : 'Claimed') : usd(x.usd)}</small>` : x.type === 'swap' ? `${usd(x.usd)}<small>USDC</small>` : x.type === 'order' ? `−${usd(x.usd)}<small>USDC</small>` : x.type === 'burn' ? `−${n(x.tokens)}<small>${esc(st.coin.ticker)} burned</small>` : `${(+x.sol).toFixed(4)} SOL`;
       return `<div class="txr t-${x.type}"><span class="tm"><b>${date(x.at)}</b>${time(x.at)}</span><span class="ty">${TXT[x.type][0]}</span><span class="wh"><b>${TXT[x.type][1]}</b><small>${what}</small></span><span class="am">${amt}</span><a class="lk" href="https://solscan.io/tx/${esc(x.sig)}" target="_blank" rel="noopener">Solscan${icon('ext')}</a></div>`;
     };
-    $('#txlist').innerHTML = d.items.length ? d.items.map(row).join('') : `<div class="empty">${chipMark()}<b>No transactions yet</b>${tx.type==='all'?'The first confirmed fee claim will appear here.':'No entries match this filter.'}</div>`;
+    $('#txlist').innerHTML = d.items.length ? d.items.map(row).join('') : `<div class="empty">${chipMark()}<b>No transactions yet</b>${tx.type==='all'?'The first confirmed deposit will appear here.':'No entries match this filter.'}</div>`;
     const pg = [];
     for (let i = 1; i <= d.pages; i++) if (i === 1 || i === d.pages || Math.abs(i - d.page) <= 2) pg.push(i); else if (pg.at(-1) !== '…') pg.push('…');
     $('#txpages').innerHTML = d.pages > 1 ? `<button data-pg="${d.page - 1}" ${d.page === 1 ? 'disabled' : ''}>← Newer</button>${pg.map(p => p === '…' ? '<span>…</span>' : `<button data-pg="${p}" class="${p === d.page ? 'on' : ''}">${p}</button>`).join('')}<button data-pg="${d.page + 1}" ${d.page === d.pages ? 'disabled' : ''}>Older →</button><span class="of">${n(d.total)} transactions</span>` : '';
@@ -484,13 +484,13 @@
     let d; try { d = await (await fetch('/api/treasury', { cache: 'no-cache' })).json(); } catch { return; }
     if (!$('#flow')) return;
     const t = d.totals || {}, waiting = Math.max(0, (t.usdcIn || 0) - (t.spentUsd || 0));
-    $('#txsum').innerHTML = [[st.coin.launched ? (t.claimedSol || 0).toFixed(5)+' SOL' : cnt('tf', t.feesUsd, 'usd'), 'Creator fees collected'], [cnt('ts', t.usdcIn, 'usd'), 'Swapped to USDC'], [cnt('tp', t.spentUsd, 'usd'), 'Spent on chip orders'], [cnt('tw', waiting, 'usd'), 'Waiting for the next order']]
+    $('#txsum').innerHTML = [[st.coin.launched ? ((t.depositedSol || 0) + (t.claimedSol || 0)).toFixed(5)+' SOL' : cnt('tf', t.feesUsd, 'usd'), 'SOL received'], [cnt('ts', t.usdcIn, 'usd'), 'Swapped to USDC'], [cnt('tp', t.spentUsd, 'usd'), 'Spent on chip orders'], [cnt('tw', waiting, 'usd'), 'Waiting for the next order']]
       .map(([v, k], i) => `<div class="tot ${i === 0 ? 'y' : ''}"><div class="v">${v}</div><div class="k">${k}</div></div>`).join('')
       + `<div class="txw">${d.treasury ? `Treasury wallet ${ext('https://solscan.io/account/' + d.treasury, esc(d.treasury))} <button data-copy="${esc(d.treasury)}">copy</button>` : 'Treasury wallet: awaiting verification'}</div>`;
     const tre = d.treasury ? ext('https://solscan.io/account/' + d.treasury, 'Treasury on Solscan') : '<span>treasury address pending verification</span>';
     const F = [
       [`<img src="${logo('pumpfun.svg')}" alt="">`, 'Trading', `Eligible trades in $CHIPS on pump.fun can generate creator fees.`, [st.coin.mint ? ext(st.coin.pumpUrl, `$${T()} on pump.fun`) : ext('https://pump.fun', 'pump.fun')], null],
-      [icon('wallet'), 'Treasury', 'Confirmed claims are recorded in SOL with a link to each signature on Solscan.', [tre], [t.feesUsd, 'converted so far']],
+      [icon('wallet'), 'Treasury', 'The creator collects fees and sends SOL to a separate purchase wallet. Each deposit links to Solscan. The transfer alone does not prove the source of funds.', [tre], [t.feesUsd, 'converted so far']],
       [`<img src="${logo('usdc.svg')}" alt="">`, 'Swap to USDC', 'The plan is to swap SOL for USDC on Jupiter to pay for snacks.', [ext('https://jup.ag', 'Jupiter')], [t.usdcIn, 'swapped so far']],
       [`<img src="${logo('sp3nd-icon.svg')}" alt="">`, 'SP3ND quote', 'Check the full cost of the multipack, shipping, service fees and tax before checkout.', [ext('https://sp3nd.shop','SP3ND'),'<a class="ext" href="/orders">Orders</a>'],[t.spentUsd,'paid so far']],
       [`<img src="${logo('amazon-word.svg')}" alt="" style="max-width:40px">`, 'Amazon', 'Select a sealed multipack that is available for delivery to the office. Count each bag once the order is confirmed.', [ext(st.pack.url, 'Browse multipacks')],null],
@@ -530,7 +530,7 @@
           <div class="ti">${icon('box')}<div><b>What we buy</b><span>Each receipt will identify the actual multipack and bag count. The CHIPS bag on this site is a concept illustration.</span></div></div>
           <div class="ti">${icon('truck')}<div><b>Where it goes</b><span>Track the office and shipment status, including reported returns or delivery issues.</span></div></div>
           <div class="ti">${icon('receipt')}<div><b>What it costs</b><span>Check the price, tax, shipping and service fees against the checkout total.</span></div></div>
-          <div class="ti">${icon('trade')}<div><b>How it’s paid</b><span>Follow claimed creator fees, USDC swaps and order payments in <a class="ext" href="/money">Transactions</a>.</span></div></div>
+          <div class="ti">${icon('trade')}<div><b>How it’s paid</b><span>Follow SOL deposits, USDC swaps and order payments in <a class="ext" href="/money">Transactions</a>.</span></div></div>
 
         </div>
       </div>

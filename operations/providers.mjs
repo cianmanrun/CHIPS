@@ -1,3 +1,5 @@
+import {deposits} from './deposits.mjs'
+import {inspect} from './launch.mjs'
 import {sourceFor,claimPlan} from './fee-source.mjs'
 import {Connection, PublicKey, Keypair, SystemProgram, ComputeBudgetProgram, TransactionInstruction,
   TransactionMessage, VersionedTransaction} from '@solana/web3.js'
@@ -97,7 +99,10 @@ export async function checkChain(conn,c){
   check(PublicKey.isOnCurve(owner) && PublicKey.isOnCurve(payee) && !owner.equals(payee),'WALLETS')
   check(await conn.getGenesisHash()==='5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d','NOT_MAINNET')
   const pump=new OnlinePumpSdk(conn)
-  await sourceFor(conn,mint,owner)
+  if(c.fundingMode==='manual'){
+    const info=await inspect(c.mint,conn,'finalized')
+    check(info.symbol.toUpperCase()==='CHIPS','WRONG_MINT')
+  }else await sourceFor(conn,mint,owner)
   check(!(await conn.getAccountInfo(ata(SOL,owner))),'DEDICATED_NATIVE_ONLY')
   return pump
 }
@@ -130,7 +135,10 @@ export async function chain(c,e,signer) {
     return {raw:Buffer.from(tx.serialize()).toString('base64'),sig:bs58.encode(tx.signatures[0]),height:lastValidBlockHeight}
   }
   return {
+    deposits:cursor=>deposits(conn,c,cursor),
+    balance:()=>conn.getBalance(owner,'finalized'),
     async claim(){
+      check(c.fundingMode!=='manual','MANUAL_FUNDING')
       const mint=new PublicKey(c.mint)
       const source=await sourceFor(conn,mint,owner)
       const ix=await claimPlan(pump,mint,source,owner,c.minClaimLamports)
