@@ -45,7 +45,9 @@
         ? `<a class="xl" href="${esc(st.xUrl)}" target="_blank" rel="noopener" aria-label="CHIPS on X">${mark}${compact?'':'Follow on X'}</a>`
         : `<span class="xl" title="CHIPS on X · TBA" aria-label="X account to be announced">${mark}${compact?'':'Account TBA'}</span>`;
     };
-    const buy = st.coin.launched && st.coin.mint ? `<a class="buy" href="${esc(st.coin.pumpUrl)}" target="_blank" rel="noopener"><img src="${logo('pumpfun.svg')}" alt="">Buy $CHIPS</a>` : `<a class="buy" href="/rules">${icon('rules')}How it works</a>`;
+    const mint = st.coin.mint;
+    const pump = mint ? 'https://pump.fun/coin/' + encodeURIComponent(mint) : 'https://pump.fun/';
+    const buy = `<a class="buy" href="${esc(pump)}" target="_blank" rel="noopener" title="${mint ? 'Open $CHIPS on pump.fun' : 'CHIPS has not launched yet. Open the pump.fun homepage.'}"><img src="${logo('pumpfun.svg')}" alt="">Buy $CHIPS</a>`;
     $('#side').innerHTML = `
       <a class="logo" href="/">${chipMark()}<span><b>CHIPS</b><span>$${T()}</span></span></a>
       <nav>${NAV.map(([h, t, ic]) => `<a href="${h}" data-nav="${h}">${icon(ic)}${t}</a>`).join('')}</nav>
