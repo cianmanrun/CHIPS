@@ -1,0 +1,40 @@
+name: Publish Cup
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: github-pages
+  cancel-in-progress: true
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: pages
+        uses: actions/configure-pages@v5
+      - name: Build archive for GitHub Pages
+        env:
+          BASE: ${{ steps.pages.outputs.base_path }}
+        run: |
+          python3 pages/build.py dist --base "$BASE"
+          for script in dist/js/*.js; do node --check "$script"; done
+          test -f dist/orders/index.html
+          test -f dist/data/orders-all.json
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+          name: github-pages-${{ github.run_attempt }}
+      - id: deploy
+        uses: actions/deploy-pages@v4
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}

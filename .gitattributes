@@ -1,0 +1,8 @@
+site/** -text
+data/** -text
+preview.png -text
+server.py -text
+start.cmd -text
+README.txt -text
+*.yml text eol=lf
+pages/** text eol=lf
