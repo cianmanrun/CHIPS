@@ -23,8 +23,10 @@ function external(path){
 async function main(mode='--doctor'){
   const missing=need.filter(k=>!env[k])
   if(mode==='--check-partner'){
-    await commerce({},env).checkAccess()
-    console.log('SP3ND accepted a read-only reporting request. Checkout and payment were not attempted.')
+    const result=await commerce({},env).checkAccess()
+    console.log('SP3ND account approved. Order read access verified.')
+    console.log(result.walletMatched?'Registered agent wallet matched.':'No expected wallet supplied.')
+    console.log('No checkout or payment attempted.')
     return
   }
   if(mode==='--doctor'){

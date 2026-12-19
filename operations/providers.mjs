@@ -37,8 +37,15 @@ export function commerce(c,e,send=request) {
   return {
     async checkAccess(){
       check(e.SP3ND_API_KEY?.trim() && e.SP3ND_API_SECRET?.trim(),'PARTNER_CREDENTIALS_REQUIRED')
-      const result=await call('getPartnerKpis')
-      check(result?.success===true || (result?.gross_created!=null && result?.settled!=null),'PARTNER_RESPONSE')
+      const result=await call('getAgentStatus')
+      const agent=result?.agent
+      check(result?.success===true && agent?.status==='approved','PARTNER_NOT_APPROVED')
+      const wallet=agent.solana_public_key
+      check(typeof wallet==='string' && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(wallet),'PARTNER_RESPONSE')
+      if(e.SP3ND_AGENT_PUBLIC_KEY)check(wallet===e.SP3ND_AGENT_PUBLIC_KEY,'PARTNER_WALLET_MISMATCH')
+      const sample=await call('getPartnerOrders?limit=1')
+      check(sample?.success===true && Array.isArray(sample.orders),'PARTNER_ORDERS_UNAVAILABLE')
+      return {approved:true,walletMatched:!!e.SP3ND_AGENT_PUBLIC_KEY}
     },
     cart:async(asin,zip)=>(await call('createPartnerCart',{ship_to_country:'United States',
       ship_to_postal_code:zip,items:[{product_url:'https://www.amazon.com/dp/'+asin,quantity:1}]})).cart_id,

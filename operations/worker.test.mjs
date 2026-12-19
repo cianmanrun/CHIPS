@@ -202,18 +202,38 @@ test('approved queue rotates, then stops after all shipment allowances',async()=
   assert.equal(await step(s,c,io,now+90000000),'waiting')
 })
 
-test('prelaunch probe reads only aggregate KPIs, without a signer or mint',async()=>{
-  let count=0
+test('prelaunch checks approved agent and order access without a signer or mint',async()=>{
+  const urls=[]
+  const wallet=key()
   const read=async(url,headers,body)=>{
-    assert.equal(new URL(url).pathname,'/getPartnerKpis')
+    const u=new URL(url)
+    urls.push(u.pathname+u.search)
     assert.equal(body,undefined)
     assert.equal(headers['X-API-Key'],'test')
-    count++
-    return {success:true}
+    if(u.pathname==='/getAgentStatus')return {success:true,agent:{status:'approved',solana_public_key:wallet}}
+    return {success:true,orders:[{private:'not returned'}]}
   }
   await assert.rejects(commerce({}, {},read).checkAccess(),/PARTNER_CREDENTIALS_REQUIRED/)
-  await commerce({}, {SP3ND_API_KEY:'test',SP3ND_API_SECRET:'local'},read).checkAccess()
-  assert.equal(count,1)
+  const env={SP3ND_API_KEY:'test',SP3ND_API_SECRET:'local',SP3ND_AGENT_PUBLIC_KEY:wallet}
+  assert.deepEqual(await commerce({},env,read).checkAccess(),{approved:true,walletMatched:true})
+  assert.deepEqual(urls,['/getAgentStatus','/getPartnerOrders?limit=1'])
+})
+test('pending approval or mismatched agent wallet blocks order lookup',async()=>{
+  const env={SP3ND_API_KEY:'test',SP3ND_API_SECRET:'local',SP3ND_AGENT_PUBLIC_KEY:key()}
+  for(const status of ['pending','approved']){
+    let count=0
+    const read=async()=>{
+      count++
+      return {success:true,agent:{status,solana_public_key:key()}}
+    }
+    await assert.rejects(commerce({},env,read).checkAccess(),status==='pending'?/NOT_APPROVED/:/WALLET_MISMATCH/)
+    assert.equal(count,1)
+  }
+})
+test('approved identity alone does not establish order access',async()=>{
+  const env={SP3ND_API_KEY:'test',SP3ND_API_SECRET:'local'}
+  const read=async()=>({success:true,agent:{status:'approved',solana_public_key:key()}})
+  await assert.rejects(commerce({},env,read).checkAccess(),/ORDERS_UNAVAILABLE/)
 })
 test('server error codes are allowlisted and rate limiting backs off',async()=>{
   assert.equal(providerError(409,{error:{code:'CART_EXPIRED'}}),'CART_EXPIRED')

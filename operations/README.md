@@ -28,7 +28,9 @@ The sync task compares the public prefix before GitHub writes, uses the existing
 
 No mint, signer, wallet funding or checkout permission is needed to apply via the [partner form](https://www.sp3nd.shop/partner-api/apply). Approval is external. If the form returns an internal error, check for an existing confirmation before resubmitting. Contact the support address in the [partner documentation](https://www.sp3nd.shop/partner-api/docs) with the platform name, time in UTC and endpoint. Never include API secrets.
 
-Once credentials have been provisioned, load just SP3ND_API_KEY and SP3ND_API_SECRET from the service environment and run `node run.mjs --check-partner`. The only call is GET getPartnerKpis. This probes reporting access without requesting individual orders, creating a cart, signing or publishing. Reporting access alone does not verify checkout or fulfillment. If credentials are missing the check exits locally without a request.
+The [SP3ND Agent registration contract](https://www.sp3nd.shop/skill.md) also accepts an agent name, a Solana public key, a contact email and a description. Save the one-time credentials outside the repository. Keep the agent identity separate from the token mint. Never submit private key material to the registration endpoint.
+
+Load SP3ND_API_KEY and SP3ND_API_SECRET from the private service environment. Set SP3ND_AGENT_PUBLIC_KEY to pin the expected public key. Run `node run.mjs --check-partner` before configuring a mint or signing wallet. This reads getAgentStatus and checks approved status and the wallet binding, then requests getPartnerOrders with a limit of one. No order data is printed or saved. Missing credentials stop the check before network access. This check does not authorize payment or establish which payment method the account can use. Confirm the shipped-goods payment contract and approved sender with SP3ND before enabling checkout. Never switch payment endpoints for the same order.
 
 ## Schedule and recovery
 
