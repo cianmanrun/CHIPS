@@ -1102,8 +1102,11 @@
     }
   ],
   "pack": {
-    "title": "Individually sealed potato chips",
-    "url": "https://www.amazon.com/s?k=individually+wrapped+potato+chips+multipack"
+    "title": "Lay’s Classic Potato Chips",
+    "url": "https://www.amazon.com/dp/B072M1NC4M",
+    "asin": "B072M1NC4M",
+    "bags": 40,
+    "oz": 1
   },
   "rules": {
     "hoursUtc": [

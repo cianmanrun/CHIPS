@@ -152,7 +152,7 @@
     totals(); nextBox(); load();
   }
 
-  const prodStrip = () => `<a class="prod" href="${esc(st.pack.url)}" target="_blank" rel="noopener"><span class="im" style="background-image:url(/img/chips-pack.png)"></span><span class="tx"><span class="k">Planned purchase</span><b>${esc(st.pack.title)}</b><span class="meta">Multipacks · Final brand and bag count depend on availability. Packaging shown is a concept.</span></span><span class="go"><img src="${logo('amazon-word.svg')}" alt="">Browse chips${icon('ext')}</span></a>`;
+  const prodStrip = () => `<a class="prod" href="${esc(st.pack.url)}" target="_blank" rel="noopener"><span class="im" style="background-image:url(/img/chips-pack.png)"></span><span class="tx"><span class="k">Planned purchase</span><b>${esc(st.pack.title)}</b><span class="meta">${st.pack.bags} sealed bags · ${st.pack.oz} oz each. Price and shipping are checked at checkout. Packaging shown is a concept.</span></span><span class="go"><img src="${logo('amazon-word.svg')}" alt="">View product${icon('ext')}</span></a>`;
 
   // the main number first: what the fees collected so far buy; then what already went out
   function totals() {
@@ -188,10 +188,10 @@
         <div class="clock">${x.at && st.coin.launched ? until(x.at) : ''}</div>
         <div class="facts">
           <div><span>${st.coin.launched?'Unspent USDC':'Fees collected'}</span><span class="num">${cnt('nbf' + sel, x.collectedUsd,'usd')}</span></div>
-          <div><span>Product</span><span class="num">Potato chips</span></div>
+          <div><span>Product</span><span class="num">Lay’s Classic · ${st.pack.bags} bags</span></div>
           <div><span>Checkout currency</span><span class="num">USDC</span></div>
         </div>
-        <p class="note">${st.coin.launched?'The final bag count depends on the checkout price.':'The first order needs a live token, a funded quote and an office that accepts snacks.'}</p>
+        <p class="note">${st.coin.launched?'One box per shipment. If the total exceeds the budget, the balance carries over.':'The first order needs a live token, a funded quote and an office that accepts snacks.'}</p>
       </div>`;
 
     // the office side keeps its pictures between updates: it is drawn again only when the office changes
@@ -518,7 +518,7 @@
     $('#view').innerHTML = shell(`<section class="sec first">
       ${head('Rules', '')}
       <div class="rules">${[
-        ['box', 'Real potato chips', 'Sealed snack bags in multipacks. One bag counts as one, regardless of flavor.'],
+        ['box', 'Real potato chips', 'One box of Lay’s Classic contains 40 individually sealed, 1 oz bags. We count each bag once.'],
         ['pin', 'Company offices only', 'Only public business addresses that accept food deliveries. We skip offices that decline.'],
         ['office', 'Offices take turns', `Our ${st.offices.length} proposed stops rotate, starting with NVIDIA.<span class="rl">${st.offices.map(o => `<a href="/office/${o.id}" title="${esc(o.company)} · ${esc(o.name)}"><img src="${logo(o.mark)}" alt="${esc(o.company)}"></a>`).join('')}</span>`],
         ['truck', 'One office per shipment', 'The checkout budget is reviewed hourly after activation. If it won’t cover checkout, the funds carry over.'],

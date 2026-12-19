@@ -5,7 +5,7 @@ import {getAssociatedTokenAddressSync as ata, NATIVE_MINT, createSyncNativeInstr
   createCloseAccountInstruction, unpackAccount} from '@solana/spl-token'
 import {OnlinePumpSdk} from '@pump-fun/pump-sdk'
 import bs58 from 'bs58'
-import {check, positive} from './engine.mjs'
+import {check, positive, units} from './engine.mjs'
 
 const USDC=new PublicKey('EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v')
 const MEMO=new PublicKey('MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr')
@@ -24,7 +24,7 @@ export function providerError(status,data){
 }
 async function request(url, headers, body, postStatus) {
   const response=await fetch(url,{method:body?'POST':'GET',headers,redirect:'error',
-    signal:AbortSignal.timeout(15000),body:body?JSON.stringify(body):undefined})
+    signal:AbortSignal.timeout(url.endsWith('/createPartnerCart')?60000:15000),body:body?JSON.stringify(body):undefined})
   const data=await response.json().catch(()=>null)
   check(response.ok && data && data.success!==false && !data.error, providerError(response.status,data))
   if(postStatus && data.status!=='confirmed')check(postStatus===response.status,'UNEXPECTED_PAYMENT_RESPONSE')
@@ -47,9 +47,34 @@ export function commerce(c,e,send=request) {
       check(sample?.success===true && Array.isArray(sample.orders),'PARTNER_ORDERS_UNAVAILABLE')
       return {approved:true,walletMatched:!!e.SP3ND_AGENT_PUBLIC_KEY}
     },
-    cart:async(asin,zip)=>(await call('createPartnerCart',{ship_to_country:'United States',
-      ship_to_postal_code:zip,items:[{product_url:'https://www.amazon.com/dp/'+asin,quantity:1}]})).cart_id,
-    create:async(body,key)=>(await call('createPartnerOrder',body,key)).order_id,
+    async cart(asin,zip,bags){
+      check(/^[A-Z0-9]{10}$/.test(asin) && /^\d{5}$/.test(zip) && positive(bags),'CART_INPUT')
+      const result=await call('createPartnerCart',{ship_to_country:'United States',
+        ship_to_postal_code:zip,items:[{product_url:'https://www.amazon.com/dp/'+asin,quantity:1}]})
+      const cart=result.cart??result
+      check(typeof cart.cart_id==='string' && /^[a-zA-Z0-9_-]{1,160}$/.test(cart.cart_id),'CART_ID')
+      const fresh=await call('getPartnerCart/'+cart.cart_id)
+      const quote=fresh.cart??fresh
+      check(quote.cart_id===cart.cart_id,'CART_MISMATCH')
+      const item=quote.items?.[0]
+      check(quote.items?.length===1 && item?.product_id===asin && item.quantity===1,'CART_CONTENTS')
+      check(item.amazon_shipping_quote_postal_code===zip && item.amazon_shipping_quote_country==='UNITED STATES','CART_DESTINATION')
+      check(item.source_currency==='USD' && item.pricing_status==='verified' &&
+        quote.payment_ready===true && !quote.requires_manual_quote,'CART_UNVERIFIED')
+      const title=String(item.product_title).toLowerCase().replaceAll('’',"'")
+      check(title.includes('pack of '+bags+')') && (asin!=='B072M1NC4M' ||
+        (bags===40 && title==="lay's potato chips, classic, 1 ounce (pack of 40)")),'CART_PACK_CHANGED')
+      const expires=Date.parse(quote.expires_at)
+      check(expires>Date.now()+60000,'CART_EXPIRED')
+      const amount=units(quote.total_amount)
+      const subtotal=units(quote.subtotal)
+      check(amount>=subtotal && subtotal===units(item.price),'CART_TOTAL')
+      return {id:cart.cart_id,amount,subtotal,expires}
+    },
+    async create(body,key){
+      const result=await call('createPartnerOrder',body,key)
+      return (result.order??result).order_id
+    },
     order:async id=>{
       const r=await call('getPartnerOrder?order_id='+encodeURIComponent(id))
       const o=r.order || r

@@ -109,7 +109,7 @@ export async function step(s,c,io,now=Date.now()) {
     }
     if(a && !s.pending && ['ORDER_NOT_PAYABLE','PAYMENT_SETTLEMENT_UNKNOWN','IDEMPOTENCY_CONFLICT',
       'PAYMENT_ATTEMPT_INVALID','PAYMENT_AMOUNT_INVALID','PAYMENT_TOTAL_INVALID','TEST_PAYMENT_UNSUPPORTED',
-      'REFRESH_PAYMENT','PAYMENT_IDENTITY','PRICE_OR_LIMIT'].includes(code)){
+      'ORDER_CONTENTS','REFRESH_PAYMENT','PAYMENT_IDENTITY','PRICE_OR_LIMIT'].includes(code)){
       s.hold='checkout review '+code
       return 'reconciliation required'
     }
@@ -167,12 +167,15 @@ async function advance(s,c,io,now) {
   if(!s.active) {
     const office=nextOffice(s,c)[0]
     if(!office || s.cartHour>=hour || available<c.minCheckout) return 'waiting'
-    const cart=await io.cart(c.asin,c.destinations[office].address.postalCode)
+    const estimate=await io.cart(c.asin,c.destinations[office].address.postalCode,c.bags)
+    s.cartHour=hour
+    check(positive(estimate?.amount) && estimate.expires>now,'INVALID_ESTIMATE')
+    if(estimate.amount>available)return 'carry forward'
+    const cart=estimate.id
     check(typeof cart==='string' && cart.length,'INVALID_CART')
     const payload={cart_id:cart,customer_email:c.email,shipping_address:c.destinations[office].address}
     s.active={cart,office,asin:c.asin,bags:c.bags,at:iso(now),hash:digest(payload),
       key:digest([c.mint,office,s.boxes.length+1,cart])}
-    s.cartHour=hour
     return 'cart reserved'
   }
   const a=s.active
@@ -212,7 +215,11 @@ async function advance(s,c,io,now) {
   }
   const expiry=Date.parse(o.quote_expires_at)
   if(o.quote_expires_at!=null) check(expiry>now+150000,'EXPIRING_QUOTE')
-  const quote=o.selected_shipping_option?.total ?? o.total
+  if(o.items!=null){
+    check(Array.isArray(o.items) && o.items.length===1 && o.items[0].product_id===a.asin &&
+      o.items[0].quantity===1,'ORDER_CONTENTS')
+  }
+  const quote=o.selected_shipping_option?.total ?? o.total_amount ?? o.total
   if(quote!=null && units(quote)>available){a.poll=now+300000;return 'carry forward'}
   if (a.prepared) {
     check(a.revision===(o.quote_revision??null) && now-a.preparedAt<240000,'REFRESH_PAYMENT')
@@ -232,7 +239,7 @@ async function advance(s,c,io,now) {
   if(!payment)return 'payment pending'
   if(payment.status==='confirmed'){s.hold='external payment';return 'reconciliation required'}
   check(payment.status==='pending' && payment.currency==='USDC' && payment.order_id===a.id &&
-    payment.recipient_address===c.payee && payment.memo && payment.memo===('SP3ND Order: '+payment.order_number) &&
+    payment.recipient_address===c.payee && (!o.order_number || o.order_number===payment.order_number) && payment.memo && payment.memo===('SP3ND Order: '+payment.order_number) &&
     /^ORD-[A-Za-z0-9-]+$/.test(payment.order_number),'PAYMENT_IDENTITY')
   const amount=units(payment.amount)
   check(amount<=available && (quote==null || units(quote)===amount),'PRICE_OR_LIMIT')

@@ -23,7 +23,7 @@ function fixture(){
   const io={claim:async()=>({sig:signature(2)}),swap:async()=>({sig:signature(3),floor:25000000}),
     receipt:async p=>({time:now,sol:p.kind==='fee'?300000000:p.kind==='swap'?-p.amount:0,fee:5000,
       usdc:p.kind==='swap'?30000000:p.kind==='order'?-p.amount:0}),
-    cart:async()=> 'private-cart',create:async()=> 'private-id',order:async()=>({payment_ready:true,status:'Created',total:10.81}),
+    cart:async()=>({id:'private-cart',amount:10810000,expires:now+864000000}),create:async()=> 'private-id',order:async()=>({payment_ready:true,status:'Created',total:10.81}),
     payment:async()=>({status:'pending',order_id:'private-id',recipient_address:config.payee,amount:'10.81',
       memo:'SP3ND Order: ORD-123',order_number:'ORD-123',currency:'USDC'}),
     pay:async()=>({sig:signature(4),raw:'private-bytes'})}
@@ -297,4 +297,82 @@ test('offices rotate on final payment only, with no duplicate after clock rollba
   io.claim=async()=>null
   assert.equal(await step(s,c,io,now+3600000),'cart reserved')
   assert.equal(s.active.office,'openai')
+})
+
+// Based on the v2 response envelope. No real cart, payment or user IDs.
+function pilotCart(){
+  return {
+    cart_id:'fixture-1',expires_at:new Date(Date.now()+1200000).toISOString(),
+    payment_ready:true,pricing_status:'ready_for_payment',requires_manual_quote:false,
+    subtotal:19.98,total_amount:19.98,items:[{
+      product_id:'B072M1NC4M',quantity:1,price:19.98,source_currency:'USD',
+      product_title:"Lay's Potato Chips, Classic, 1 Ounce (Pack of 40)",
+      amazon_shipping_quote_country:'UNITED STATES',amazon_shipping_quote_postal_code:'95051',
+      pricing_status:'verified'
+    }]}
+}
+test('pilot inventory is consistent and lookup reads back the exact v2 cart',async()=>{
+  const pack=JSON.parse(readFileSync(new URL('../data/state.json',import.meta.url))).pack
+  const example=JSON.parse(readFileSync(new URL('config.example.json',import.meta.url)))
+  assert.equal(example.asin,pack.asin)
+  assert.equal(example.bags,pack.bags)
+  const paths=[]
+  const api=commerce({}, {},async(url,h,b)=>{
+    paths.push(new URL(url).pathname)
+    if(b)assert.deepEqual(b,{ship_to_country:'United States',ship_to_postal_code:'95051',items:[{quantity:1,product_url:pack.url}]})
+    return {success:true,cart:pilotCart()}
+  })
+  const estimate=await api.cart(pack.asin,'95051',pack.bags)
+  assert.equal(estimate.id,'fixture-1')
+  assert.equal(estimate.amount,19980000)
+  assert.deepEqual(paths,['/createPartnerCart','/getPartnerCart/fixture-1'])
+})
+test('mismatched listing, quantity, zip, pricing or cart ID cannot move to checkout',async()=>{
+  for(const mutate of [
+    c=>c.cart_id='other',c=>c.items[0].quantity=2,c=>c.items[0].product_id='B000000000',
+    c=>c.items[0].product_title='Chips (Pack of 20)',c=>c.items[0].amazon_shipping_quote_postal_code='10007',
+    c=>c.items[0].pricing_status='unknown',c=>c.total_amount=1,c=>c.payment_ready=false,
+    c=>c.expires_at=new Date(0).toISOString()
+  ]){
+    const api=commerce({}, {},async(url,h,body)=>{
+      const cart=pilotCart()
+      if(!body)mutate(cart)
+      return {success:true,cart}
+    })
+    await assert.rejects(api.cart('B072M1NC4M','95051',40),/CHIPS_CART/)
+  }
+})
+test('v2 checkout consumes the nested order ID and preserves the original checkout key',async()=>{
+  const api=commerce({}, {},async(url,h,b)=>{
+    assert.equal(h['Idempotency-Key'],'test-checkout')
+    assert.equal(b.cart_id,'fixture-1')
+    return {success:true,schema_version:2,order:{order_id:'fixture-order',status:'Awaiting Review',payment_ready:false}}
+  })
+  assert.equal(await api.create({cart_id:'fixture-1'},'test-checkout'),'fixture-order')
+})
+test('over-budget cart is never submitted and will not be created again that hour',async()=>{
+  const {s,io,tick,advance}=fixture()
+  await advance(4)
+  let calls=0
+  io.cart=async()=>{calls++;return {id:'fixture',amount:15000001,expires:now+1800000}}
+  assert.equal(await tick(),'carry forward')
+  assert.equal(await tick(60000),'waiting')
+  assert.equal(calls,1)
+  assert.ok(!s.active)
+  assert.equal(s.credits,30000000)
+})
+test('higher order total including shipping is checked before payment registration',async()=>{
+  const {io,tick,advance,s}=fixture()
+  await advance(6)
+  io.order=async()=>({status:'Created',payment_ready:true,total_amount:22.01})
+  assert.equal(await tick(),'carry forward')
+  assert.ok(!s.active.registering)
+})
+test('refuse a product substitution after cart verification',async()=>{
+  const {io,tick,advance,s}=fixture()
+  await advance(6)
+  io.order=async()=>({status:'Created',payment_ready:true,total_amount:10.81,items:[{product_id:'other',quantity:1}]})
+  assert.equal(await tick(),'reconciliation required')
+  assert.match(s.hold,/ORDER_CONTENTS/)
+  assert.ok(!s.pending)
 })

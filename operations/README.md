@@ -37,3 +37,18 @@ Load SP3ND_API_KEY and SP3ND_API_SECRET from the private service environment. Se
 The systemd timer wakes the single worker every UTC minute, including the hour boundary. Only the first successful check in each new UTC hour can start a fee claim. The worker can open at most one cart per UTC hour. A reboot checks the current window without replaying missed hours. An expired cart with no order ID can be replaced at the next eligible hour. A delayed or manually reviewed order retains its original ID and blocks new checkouts. Budget and shipment limits are rechecked before approval.
 
 On an HTTP 429 or temporary provider error, retry intervals increase from one minute to a maximum of 30 minutes. A signed transaction has separate recovery rules. Before calling createPartnerTransaction the worker commits its intent. A process restart with an unresolved intent or a lost registration response switches to order polling only. After 30 minutes without resolution it enters a review hold. Never repeat the payment registration to force a delivery. Check `node run.mjs --status` for the private hold reason, retry timestamp and pending signature.
+
+## CHIPS pilot product and prelaunch monitoring
+
+The public product in data/state.json and operations/config.example.json is [Lay's Classic, 40 × 1 oz](https://www.amazon.com/dp/B072M1NC4M). The worker requests one box. The configured minimum checkout is a threshold for requesting a quote, not a guarantee of delivery or a spending authorization. Supply a separate all-in per-order and rolling daily limit before arming the worker.
+
+Run `node run.mjs --quote nvidia` from operations with the private SP3ND environment to check the product for a listed office ZIP. This creates an expiring cart and reads it back. It does not submit a shipping address, create an order, reserve stock, sign or pay. This is a manual, on-demand probe, never a scheduled purchase. The published product and worker settings must match. Confirmed prices can change. Neither a zero shipping estimate nor a cart ready flag guarantees a free shipment. Product substitutions, mismatched ZIP codes and altered pack sizes fail validation. The final payment amount must fit the available budget, regardless of the cart estimate.
+
+On the Windows workstation that registered the Agent, `operations/install-monitor.ps1` copies a read-only monitor into the current user's protected CHIPS folder. It requires Python, requests and pywin32. Windows Task Scheduler runs it once immediately and hourly while the user is signed in and online. It reads the existing Windows-protected API credentials and public account binding only. It never reads a wallet secret, requests a cart or submits a payment. It does not run the production systemd worker. Only a timestamp and status fields are stored. To view, disable or enable the monitor in PowerShell, use the appropriate command:
+
+```powershell
+Get-Content -LiteralPath "$env:LOCALAPPDATA\CHIPS\monitor-status.json"
+Get-ScheduledTaskInfo -TaskName 'CHIPS - SP3ND read-only check'
+Disable-ScheduledTask -TaskName 'CHIPS - SP3ND read-only check'
+Enable-ScheduledTask -TaskName 'CHIPS - SP3ND read-only check'
+```

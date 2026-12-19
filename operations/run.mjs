@@ -22,6 +22,18 @@ function external(path){
 }
 async function main(mode='--doctor'){
   const missing=need.filter(k=>!env[k])
+  if(mode==='--quote'){
+    const {pack,offices}=json(join(root,'data/state.json'))
+    const office=offices.find(o=>o.id===process.argv[3])
+    check(office,'OFFICE_REQUIRED')
+    const api=commerce({},env)
+    await api.checkAccess()
+    const q=await api.cart(pack.asin,office.zip,pack.bags)
+    console.log(JSON.stringify({office:office.id,asin:pack.asin,bags:pack.bags,
+      priceUsd:q.subtotal/1e6,estimatedTotalUsd:q.amount/1e6,expiresAt:new Date(q.expires).toISOString(),
+      orderCreated:false}))
+    return
+  }
   if(mode==='--check-partner'){
     const result=await commerce({},env).checkAccess()
     console.log('SP3ND account approved. Order read access verified.')
@@ -36,7 +48,9 @@ async function main(mode='--doctor'){
   }
   check(['--init','--check','--once','--sync','--status'].includes(mode),'COMMAND')
   const config=json(external(env.CHIPS_CONFIG))
-  validate(config,json(join(root,'data/state.json')).offices)
+  const {offices,pack}=json(join(root,'data/state.json'))
+  validate(config,offices)
+  if(mode==='--once')check(config.asin===pack.asin && config.bags===pack.bags,'CATALOG_MISMATCH')
   const file=env.CHIPS_DB
   check(file && isAbsolute(file),'DATABASE')
   external(dirname(file))
