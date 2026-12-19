@@ -30,6 +30,8 @@ jobs:
           for script in dist/js/*.js; do node --check "$script"; done
           test -f dist/orders/index.html
           test -f dist/data/orders-all.json
+          python3 -m pip install --disable-pip-version-check playwright==1.51.0
+          python3 pages/prerender.py dist --base "$BASE"
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist

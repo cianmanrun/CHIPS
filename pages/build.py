@@ -73,6 +73,24 @@ def build(output, base):
             raise ValueError("Inconsistent office " + office["id"])
     if state != json.loads(html.split('window.__ST=', 1)[1].split(';</script>', 1)[0]):
         raise ValueError('Refresh the embedded state in site/index.html')
+    # Keep the initial UI atomic, including the route adapter. A stale CDN
+    # copy of a script from an earlier Pages release cannot break startup.
+    def embed_script(match):
+        name = match[1]
+        code = (output / "js" / name).read_text(encoding="utf-8")
+        if "</script" in code.lower():
+            raise ValueError("Unsafe closing tag in " + name)
+        return f'<script data-base="{base}">\n{code}\n</script>'
+
+    scripts = rf'<script src="{re.escape(base)}/js/([a-z-]+[.]js)(?:[?][^"]*)?"></script>'
+    html, count = re.subn(scripts, embed_script, html)
+    if count != 5:
+        raise ValueError("Incomplete boot scripts")
+    css = (output / "css/app.css").read_text(encoding="utf-8")
+    html, count = re.subn(rf'<link rel="stylesheet" href="{re.escape(base)}/css/app[.]css[^"]*">',
+                         lambda _: "<style>" + css + "</style>", html)
+    if count != 1:
+        raise ValueError("Missing stylesheet")
     write(output / "index.html", html)
     routes = ["orders", "offices", "money", "rules"]
     routes.extend("order/" + p.name for p in (DATA / "order").glob("*") if p.is_dir())

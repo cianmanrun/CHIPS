@@ -1,6 +1,6 @@
 // Static counterpart to server.py. All snapshot requests stay under the Pages project.
 window.ChipsPages = (() => {
-  const base = new URL('../', document.currentScript.src).pathname.replace(/\/$/, '');
+  const base = document.currentScript.dataset.base ?? new URL('../', document.currentScript.src).pathname.replace(/\/$/, '');
   const cache = new Map();
 
   function path(value) {
