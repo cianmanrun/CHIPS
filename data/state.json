@@ -2,9 +2,9 @@
   "coin": {
     "name": "CHIPS",
     "ticker": "CHIPS",
-    "mint": null,
+    "mint": "EyrxoJbqA8CB9mpMFJCG7jPPo3zwTTiXBSueZa8bpump",
     "launched": false,
-    "pumpUrl": "https://pump.fun/"
+    "pumpUrl": "https://pump.fun/coin/EyrxoJbqA8CB9mpMFJCG7jPPo3zwTTiXBSueZa8bpump"
   },
   "xUrl": "https://x.com/WeShipChips",
   "treasury": null,
