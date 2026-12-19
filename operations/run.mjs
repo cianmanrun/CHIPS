@@ -2,7 +2,8 @@ import {readFileSync,statSync,realpathSync,existsSync} from 'node:fs'
 import {join,dirname,isAbsolute,relative} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {setTimeout as wait} from 'node:timers/promises'
-import {Keypair} from '@solana/web3.js'
+import {sourceFor,readFees} from './fee-source.mjs'
+import {Keypair,PublicKey} from '@solana/web3.js'
 import {fresh,locked,step,validate,check,digest} from './engine.mjs'
 import {chain,commerce,checkChain,connection} from './providers.mjs'
 import {publicView,publish} from './sync.mjs'
@@ -61,9 +62,12 @@ async function main(mode='--doctor'){
     return
   }
   if(mode==='--check'){
-    const pump=await checkChain(connection(env.SOLANA_RPC),config)
-    console.log('Verified mainnet creator. Claimable lamports:',
-      (await pump.getCreatorVaultBalanceBothPrograms(config.treasury)).toString())
+    const conn=connection(env.SOLANA_RPC)
+    const pump=await checkChain(conn,config)
+    const mint=new PublicKey(config.mint)
+    const source=await sourceFor(conn,mint,new PublicKey(config.treasury))
+    const fees=await readFees(pump,mint,source)
+    console.log('Verified recipient. Fee scope:',fees.scope,'Lamports:',fees.lamports.toString(),'Eligible:',fees.canCollect)
     return
   }
   external(file)

@@ -36,8 +36,8 @@
 
   // ---------------- chrome: sidebar, top bar (narrow), tab bar (phone) ----------------
   function chrome() {
-    const ca = st.coin.launched
-      ? `<button class="cabox" data-copy="${esc(st.coin.mint)}"><span class="k">Contract<span>copy</span></span><span class="v">${esc(short(st.coin.mint))}${icon('copy')}</span></button>`
+    const ca = st.coin.mint
+      ? `<button class="cabox" title="${esc(st.coin.mint)}" data-copy="${esc(st.coin.mint)}"><span class="k">Contract<span>copy</span></span><span class="v">${esc(short(st.coin.mint))}${icon('copy')}</span></button>`
       : '<div class="cabox"><span class="k">Contract</span><span class="v">TBA</span></div>';
     const social = (compact=false) => {
       const mark=`<img src="${logo('x.svg')}" alt="X">`;
@@ -55,7 +55,7 @@
         ${buy}${social()}
 
       </div>`;
-    $('#top').innerHTML = `<a class="logo" href="/">${chipMark()}CHIPS</a><div class="social"><span class="ca">${st.coin.mint?esc(short(st.coin.mint)):'CA TBA'}</span>${social(true)}${buy}</div>`;
+    $('#top').innerHTML = `<a class="logo" href="/">${chipMark()}CHIPS</a><div class="social">${mint ? `<button class="ca" aria-label="Copy contract address" title="${esc(mint)}" data-copy="${esc(mint)}">${esc(short(mint))}</button>` : '<span class="ca">CA TBA</span>'}${social(true)}${buy}</div>`;
     $('#tabs').innerHTML = NAV.map(([h, t, ic]) => `<a href="${h}" data-nav="${h}">${icon(ic)}${t === 'Transactions' ? 'Money' : t}</a>`).join('');
   }
   function markNav() {
@@ -115,7 +115,7 @@
         <div>
           <div class="via">${st.coin.launched?"":"Plan · "}<a href="${esc(st.pack.url)}" target="_blank" rel="noopener"><img src="${logo('amazon-word.svg')}" alt="Amazon"></a> through <a href="https://sp3nd.shop" target="_blank" rel="noopener"><img class="sp" src="${logo('sp3nd.svg')}" alt="SP3ND"></a><i></i> <a href="https://www.circle.com/usdc" target="_blank" rel="noopener"><img src="${logo('usdc.svg')}" alt=""> USDC</a> on <a href="https://solana.com" target="_blank" rel="noopener"><img src="${logo('solana.svg')}" alt=""> Solana</a></div>
           <h1 class="long">The unofficial <span class="hl">chip</span> supplier for the world’s biggest AI companies.</h1>
-          <p class="lead">Everyone needs more chips. ${st.coin.launched?'We use':'After launch, we’ll use'} $CHIPS creator fees to ship bags of potato chips to AI teams, one office at a time.</p>
+          <p class="lead">Everyone needs more chips. <span data-token-intro>${st.coin.launched?'We use':st.coin.mint?'We plan to use':'After launch, we’ll use'}</span> $CHIPS creator fees to ship bags of potato chips to AI teams, one office at a time.</p>
 
           <div class="acts">
             <a class="btn goldb" href="/money">${icon('coin')}Follow the fees</a>
@@ -160,7 +160,7 @@
     const t = st.totals;
 
     el.innerHTML = `
-      <a class="bank" href="/orders"><div class="top-k">Chip bank · ${st.coin.launched?'Orders':'Pre-launch'}</div><div class="v">${cnt('bank',t.bagsBought)}</div><div class="k">bags of chips bought with creator fees</div>
+      <a class="bank" href="/orders"><div class="top-k">Chip bank · ${st.coin.mint?'Orders':'Pre-launch'}</div><div class="v">${cnt('bank',t.bagsBought)}</div><div class="k">bags of chips bought with creator fees</div>
         <div class="s">We count the individual bags inside each multipack.</div></a>
 
       <div class="minis">
@@ -181,7 +181,7 @@
     const goes = office(open.length ? open[0].office : x.office);
     const bags = open.length ? open.reduce((a, b) => a + b.bags, 0) : x.bagsNow;
     const then = (x.queue || []).slice(1, 4).map(office);
-    const state = x.paused ? ['Review required', ''] : x.review ? ['Checking quote', ''] : open.length ? ['Ordering', 'go'] : !st.coin.launched ? ['Waiting for launch', ''] : ['Collecting', 'go'];
+    const state = x.paused ? ['Review required', ''] : x.review ? ['Checking quote', ''] : open.length ? ['Ordering', 'go'] : !st.coin.launched ? [st.coin.mint?'Awaiting funding':'Waiting for launch', ''] : ['Collecting', 'go'];
     const left = `<div class="l">
         <div class="no">NEXT SHIPMENT<span class="state ${state[1]}">${state[0]}</span></div>
         <div class="big">${cnt('nb' + sel, bags)}</div><div class="of">bags of chips funded</div>
@@ -191,7 +191,7 @@
           <div><span>Product</span><span class="num">Lay’s Classic · ${st.pack.bags} bags</span></div>
           <div><span>Checkout currency</span><span class="num">USDC</span></div>
         </div>
-        <p class="note">${st.coin.launched?'One box per shipment. If the total exceeds the budget, the balance carries over.':'The first order needs a live token, a funded quote and an office that accepts snacks.'}</p>
+        <p class="note">${st.coin.launched?'One box per shipment. If the total exceeds the budget, the balance carries over.':st.coin.mint?'The first shipment requires a funded quote and an office that accepts snacks.':'The first order needs a live token, a funded quote and an office that accepts snacks.'}</p>
       </div>`;
 
     // the office side keeps its pictures between updates: it is drawn again only when the office changes
@@ -486,10 +486,10 @@
     const t = d.totals || {}, waiting = Math.max(0, (t.usdcIn || 0) - (t.spentUsd || 0));
     $('#txsum').innerHTML = [[st.coin.launched ? (t.claimedSol || 0).toFixed(5)+' SOL' : cnt('tf', t.feesUsd, 'usd'), 'Creator fees collected'], [cnt('ts', t.usdcIn, 'usd'), 'Swapped to USDC'], [cnt('tp', t.spentUsd, 'usd'), 'Spent on chip orders'], [cnt('tw', waiting, 'usd'), 'Waiting for the next order']]
       .map(([v, k], i) => `<div class="tot ${i === 0 ? 'y' : ''}"><div class="v">${v}</div><div class="k">${k}</div></div>`).join('')
-      + `<div class="txw">${d.treasury ? `Treasury wallet ${ext('https://solscan.io/account/' + d.treasury, esc(d.treasury))} <button data-copy="${esc(d.treasury)}">copy</button>` : 'Treasury wallet: published at launch'}</div>`;
-    const tre = d.treasury ? ext('https://solscan.io/account/' + d.treasury, 'Treasury on Solscan') : '<span>treasury address at launch</span>';
+      + `<div class="txw">${d.treasury ? `Treasury wallet ${ext('https://solscan.io/account/' + d.treasury, esc(d.treasury))} <button data-copy="${esc(d.treasury)}">copy</button>` : 'Treasury wallet: awaiting verification'}</div>`;
+    const tre = d.treasury ? ext('https://solscan.io/account/' + d.treasury, 'Treasury on Solscan') : '<span>treasury address pending verification</span>';
     const F = [
-      [`<img src="${logo('pumpfun.svg')}" alt="">`, 'Trading', `Eligible trades in $CHIPS on pump.fun can generate creator fees after launch.`, [st.coin.launched ? ext(st.coin.pumpUrl, `$${T()} on pump.fun`) : ext('https://pump.fun', 'pump.fun')], null],
+      [`<img src="${logo('pumpfun.svg')}" alt="">`, 'Trading', `Eligible trades in $CHIPS on pump.fun can generate creator fees.`, [st.coin.mint ? ext(st.coin.pumpUrl, `$${T()} on pump.fun`) : ext('https://pump.fun', 'pump.fun')], null],
       [icon('wallet'), 'Treasury', 'Confirmed claims are recorded in SOL with a link to each signature on Solscan.', [tre], [t.feesUsd, 'converted so far']],
       [`<img src="${logo('usdc.svg')}" alt="">`, 'Swap to USDC', 'The plan is to swap SOL for USDC on Jupiter to pay for snacks.', [ext('https://jup.ag', 'Jupiter')], [t.usdcIn, 'swapped so far']],
       [`<img src="${logo('sp3nd-icon.svg')}" alt="">`, 'SP3ND quote', 'Check the full cost of the multipack, shipping, service fees and tax before checkout.', [ext('https://sp3nd.shop','SP3ND'),'<a class="ext" href="/orders">Orders</a>'],[t.spentUsd,'paid so far']],
@@ -582,8 +582,97 @@
     page = { kind: '404', refresh() {} };
   }
 
+  // Contract announcement is independent of the private purchasing worker.
+  // Only the repository's release branch may announce a mint. No URL overrides.
+  function watchContract() {
+    if (st.coin.mint || location.hostname === 'chips.invalid' || !window.ChipsPages) return;
+    const endpoint = 'https://api.github.com/repos/cianmanrun/CHIPS/contents/mint.json?ref=launch-config';
+    const mirror = 'https://raw.githubusercontent.com/cianmanrun/CHIPS/launch-config/mint.json';
+    const budgetKey = 'chips:launch:read-budget';
+    const started = Date.now();
+    let restUntil = 0, reads = [];
+    function useApi(now) {
+      if (now < restUntil) return false;
+      try {
+        const recent = JSON.parse(localStorage.getItem(budgetKey) || '[]');
+        if (Array.isArray(recent)) reads = recent;
+      } catch {}
+      reads = reads.filter(at => Number.isFinite(at) && at > now - 3600000 && at <= now);
+      if (reads.length >= 40) return false;
+      reads.push(now);
+      try { localStorage.setItem(budgetKey, JSON.stringify(reads)); } catch {}
+      return true;
+    }
+    const alphabet = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+    let pending = false, timer, delay = 2000;
+    function validMint(mint) {
+      if (typeof mint !== 'string' || mint.length < 32 || mint.length > 44) return false;
+      let x = 0n;
+      for (const ch of mint) {
+        const i = alphabet.indexOf(ch);
+        if (i < 0) return false;
+        x = x * 58n + BigInt(i);
+      }
+      return x > 0n && mint.match(/^1*/)[0].length + Math.ceil(x.toString(2).length / 8) === 32;
+    }
+    async function poll() {
+      clearTimeout(timer);
+      if (pending || document.hidden || st.coin.mint) return;
+      pending = true;
+      const control = new AbortController();
+      const timeout = setTimeout(() => control.abort(), 5000);
+      const start = Date.now();
+      try {
+        const get = async (api) => {
+          const res = await fetch(api ? endpoint + '&v=' + Math.floor(start / 2000) : mirror, {
+            cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer',
+            headers: api ? {Accept: 'application/vnd.github.raw+json'} : {},
+            redirect: 'error', signal: control.signal
+          });
+          if (api && (res.status === 403 || res.status === 429 ||
+            Number(res.headers.get('x-ratelimit-remaining') ?? 60) <= 12)) {
+            restUntil = Math.max(Date.now() + 60000, Number(res.headers.get('x-ratelimit-reset') || 0) * 1000);
+          }
+          if (!res.ok) throw Error();
+          const record = await res.json();
+          if (record.version !== 1 || !Number.isSafeInteger(record.revision) || record.revision < 1) throw Error();
+          return record;
+        };
+        const api = useApi(start);
+        const record = await (api ? get(true).catch(() => get(false)) : get(false));
+        delay = !api ? 60000 : start - started < 30000 ? 2000 : start - started < 120000 ? 15000 : 210000;
+        if (record.mint === null) return;
+        if (!validMint(record.mint)) throw Error();
+        const pump = 'https://pump.fun/coin/' + record.mint;
+        Object.assign(st.coin, { mint: record.mint, pumpUrl: pump });
+        chrome();
+        markNav();
+        document.querySelectorAll('a[href="https://pump.fun/"],a[href="https://pump.fun"]').forEach(a => a.href = pump);
+        const lead = document.querySelector('[data-token-intro]');
+        if (lead) lead.textContent = 'We plan to use';
+        if (page?.kind === 'home') totals();
+        if (page?.kind === 'home' || page?.kind === 'orders') nextBox();
+        if (page?.kind === 'money') loadMoney();
+      } catch {
+        delay = Math.min(210000, delay * 2);
+      } finally {
+        clearTimeout(timeout);
+        pending = false;
+        if (!st.coin.mint && !document.hidden) timer = setTimeout(poll, Math.max(500, delay - (Date.now() - start)));
+      }
+    }
+    document.addEventListener('visibilitychange', poll);
+    let lastFocusRead = Date.now();
+    window.addEventListener('focus', () => {
+      if (Date.now() - lastFocusRead > 15000) { lastFocusRead = Date.now(); poll(); }
+    });
+    window.addEventListener('pageshow', event => { if (event.persisted) poll(); });
+    poll();
+  }
+
   chrome();
   route();
   animateCounts();
+  watchContract();
 
 })();

@@ -27,6 +27,12 @@ export async function publish(view,token,send=fetch) {
       prior.entries.every((e,i)=>JSON.stringify(view.entries[i])===JSON.stringify(e)) &&
       prior.boxes.every((b,i)=>Object.entries(b.steps).every(([k,v])=>view.boxes[i]?.steps[k]===v)),'HISTORY_CONFLICT')
   }
+  if(!sha){
+    const announcement=await send('https://api.github.com/repos/cianmanrun/CHIPS/contents/mint.json?ref=launch-config',options())
+    check(announcement.ok,'LAUNCH_READ')
+    const current=JSON.parse(Buffer.from((await announcement.json()).content,'base64').toString())
+    check(current.version===1 && current.mint===view.mint,'LAUNCH_MISMATCH')
+  }
   check(Buffer.byteLength(content)<1000000,'ARCHIVE_REQUIRED')
   const push=await send(url,{...options(),method:'PUT',body:JSON.stringify({branch:'main',sha,
     message:'Sync verified CHIPS activity',content:Buffer.from(content).toString('base64')})})

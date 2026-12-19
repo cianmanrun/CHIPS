@@ -1,3 +1,4 @@
+import {sourceFor,claimPlan} from './fee-source.mjs'
 import {Connection, PublicKey, Keypair, SystemProgram, ComputeBudgetProgram, TransactionInstruction,
   TransactionMessage, VersionedTransaction} from '@solana/web3.js'
 import {getAssociatedTokenAddressSync as ata, NATIVE_MINT, createSyncNativeInstruction,
@@ -96,8 +97,7 @@ export async function checkChain(conn,c){
   check(PublicKey.isOnCurve(owner) && PublicKey.isOnCurve(payee) && !owner.equals(payee),'WALLETS')
   check(await conn.getGenesisHash()==='5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d','NOT_MAINNET')
   const pump=new OnlinePumpSdk(conn)
-  const curve=await pump.fetchBondingCurve(mint)
-  check(curve.creator.equals(owner),'CREATOR_MISMATCH')
+  await sourceFor(conn,mint,owner)
   check(!(await conn.getAccountInfo(ata(SOL,owner))),'DEDICATED_NATIVE_ONLY')
   return pump
 }
@@ -131,9 +131,10 @@ export async function chain(c,e,signer) {
   }
   return {
     async claim(){
-      const balance=await pump.getCreatorVaultBalanceBothPrograms(owner)
-      if(BigInt(balance.toString())<BigInt(c.minClaimLamports))return null
-      return prepare(await pump.collectCoinCreatorFeeInstructions(owner,owner))
+      const mint=new PublicKey(c.mint)
+      const source=await sourceFor(conn,mint,owner)
+      const ix=await claimPlan(pump,mint,source,owner,c.minClaimLamports)
+      return ix?prepare(ix):null
     },
     async swap(amount){
       // A fresh account controls exactly the WSOL input. Jupiter never
