@@ -1,0 +1,150 @@
+import {Connection, PublicKey, Keypair, SystemProgram, ComputeBudgetProgram, TransactionInstruction,
+  TransactionMessage, VersionedTransaction} from '@solana/web3.js'
+import {getAssociatedTokenAddressSync as ata, NATIVE_MINT, createSyncNativeInstruction,
+  createTransferCheckedInstruction as transfer, createAssociatedTokenAccountIdempotentInstruction as createAta,
+  createCloseAccountInstruction, unpackAccount} from '@solana/spl-token'
+import {OnlinePumpSdk} from '@pump-fun/pump-sdk'
+import bs58 from 'bs58'
+import {check, positive} from './engine.mjs'
+
+const USDC=new PublicKey('EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v')
+const MEMO=new PublicKey('MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr')
+const SOL=NATIVE_MINT
+const ROUTER='JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4'
+async function request(url, headers, body, postStatus) {
+  const response=await fetch(url,{method:body?'POST':'GET',headers,redirect:'error',
+    signal:AbortSignal.timeout(15000),body:body?JSON.stringify(body):undefined})
+  check(response.ok,'HTTP_'+response.status)
+  const data=await response.json()
+  check(data.success!==false && !data.error,'PROVIDER')
+  if(postStatus && data.status!=='confirmed')check(postStatus===response.status,'UNEXPECTED_PAYMENT_RESPONSE')
+  return data
+}
+export function commerce(c,e,send=request) {
+  const call=(path,body,key,status)=>send('https://us-central1-sp3nddotshop-prod.cloudfunctions.net/'+path,
+    {'Content-Type':'application/json','X-API-Key':e.SP3ND_API_KEY,'X-API-Secret':e.SP3ND_API_SECRET,
+      ...(key?{'Idempotency-Key':key}:{})},body,status)
+  return {
+    cart:async(asin,zip)=>(await call('createPartnerCart',{ship_to_country:'United States',
+      ship_to_postal_code:zip,items:[{product_url:'https://www.amazon.com/dp/'+asin,quantity:1}]})).cart_id,
+    create:async(body,key)=>(await call('createPartnerOrder',body,key)).order_id,
+    order:async id=>{
+      const r=await call('getPartnerOrder?order_id='+encodeURIComponent(id))
+      const o=r.order || r
+      check(o.order_id===id && typeof o.status==='string','ORDER_MISMATCH')
+      return o
+    },
+    shipping:(id,opt)=>call('selectPartnerOrderShippingOption',{order_id:id,shipping_option_id:opt}),
+    payment:id=>call('createPartnerTransaction',{order_id:id,sender_address:c.treasury},null,201)
+  }
+}
+export function sendInstructions(owner,to,amount,memo){
+  return [transfer(ata(USDC,owner),USDC,ata(USDC,to),owner,BigInt(amount),6),
+    new TransactionInstruction({keys:[],programId:MEMO,data:Buffer.from(memo,'utf8')})]
+}
+export async function checkChain(conn,c){
+  const owner=new PublicKey(c.treasury)
+  const mint=new PublicKey(c.mint)
+  const payee=new PublicKey(c.payee)
+  check(PublicKey.isOnCurve(owner) && PublicKey.isOnCurve(payee) && !owner.equals(payee),'WALLETS')
+  check(await conn.getGenesisHash()==='5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d','NOT_MAINNET')
+  const pump=new OnlinePumpSdk(conn)
+  const curve=await pump.fetchBondingCurve(mint)
+  check(curve.creator.equals(owner),'CREATOR_MISMATCH')
+  check(!(await conn.getAccountInfo(ata(SOL,owner))),'DEDICATED_NATIVE_ONLY')
+  return pump
+}
+export const connection=url=>{
+  check(new URL(url).protocol==='https:','HTTPS_RPC')
+  return new Connection(url,{commitment:'finalized',disableRetryOnRateLimit:true})
+}
+export async function chain(c,e,signer) {
+  const conn=connection(e.SOLANA_RPC)
+  const pump=await checkChain(conn,c)
+  const owner=signer.publicKey, dst=ata(USDC,owner)
+  check(String(owner)===c.treasury,'WRONG_SIGNER')
+  async function prepare(ix,extra=[],tables=[],outMin=0,amount=0) {
+    const {blockhash,lastValidBlockHeight}=await conn.getLatestBlockhash('confirmed')
+    const msg=new TransactionMessage({payerKey:owner,recentBlockhash:blockhash,instructions:[
+      ComputeBudgetProgram.setComputeUnitLimit({units:1000000}),...ix]}).compileToV0Message(tables)
+    const tx=new VersionedTransaction(msg)
+    check(tx.serialize().length<=1232,'OVERSIZE')
+    // No signed bytes leave this process before the journal is committed.
+    const sim=await conn.simulateTransaction(tx,{sigVerify:false,commitment:'confirmed',
+      accounts:{encoding:'base64',addresses:[String(owner),String(dst)]}})
+    check(!sim.value.err && sim.value.accounts?.[0].lamports>=c.reserveLamports,'SIMULATION_OR_RESERVE')
+    if(outMin){
+      const a=sim.value.accounts[1]
+      const account=unpackAccount(dst,{...a,owner:new PublicKey(a.owner),data:Buffer.from(a.data[0],'base64')})
+      check(account.owner.equals(owner) && account.mint.equals(USDC) && account.amount>=BigInt(outMin),'SIM_OUTPUT')
+      check(await conn.getBalance(owner)>=amount+c.reserveLamports+5000000,'RENT_AND_FEES')
+    }
+    tx.sign([signer,...extra])
+    return {raw:Buffer.from(tx.serialize()).toString('base64'),sig:bs58.encode(tx.signatures[0]),height:lastValidBlockHeight}
+  }
+  return {
+    async claim(){
+      const balance=await pump.getCreatorVaultBalanceBothPrograms(owner)
+      if(BigInt(balance.toString())<BigInt(c.minClaimLamports))return null
+      return prepare(await pump.collectCoinCreatorFeeInstructions(owner,owner))
+    },
+    async swap(amount){
+      // A fresh account controls exactly the WSOL input. Jupiter never
+      // receives the treasury signer. Discard all remote setup/cleanup ixs.
+      const temp=Keypair.generate(), user=temp.publicKey, src=ata(SOL,user)
+      const query=new URLSearchParams({inputMint:String(SOL),outputMint:String(USDC),amount:String(amount),
+        taker:String(user),destinationTokenAccount:String(dst),wrapAndUnwrapSol:'false',
+        slippageBps:'50',maxAccounts:'26',transactionVersion:'0'})
+      const q=await request('https://api.jup.ag/swap/v2/build?'+query,{'x-api-key':e.JUP_API_KEY})
+      const floor=Number(q.otherAmountThreshold)
+      check(q.inputMint===String(SOL) && q.outputMint===String(USDC) && q.swapMode==='ExactIn' &&
+        Number(q.inAmount)===amount && positive(floor) && BigInt(floor)*1000n>=BigInt(amount)*BigInt(c.minUsdPerSol) &&
+        BigInt(floor)*10000n>=BigInt(q.outAmount)*9950n,'SWAP_LIMIT')
+      const route=q.swapInstruction
+      check(route.programId===ROUTER,'ROUTER')
+      const keys=route.accounts.map(k=>({...k,pubkey:new PublicKey(k.pubkey)}))
+      check(keys.every(k=>!k.pubkey.equals(owner) && (!k.isSigner || k.pubkey.equals(user))) &&
+        [src,dst].every(address=>keys.some(k=>k.isWritable && k.pubkey.equals(address))),'ROUTE_ACCOUNTS')
+      const tables=await Promise.all(Object.keys(q.addressesByLookupTableAddress||{}).map(async a=>{
+        const t=await conn.getAddressLookupTable(new PublicKey(a))
+        check(t.value?.isActive(),'INVALID_LOOKUP')
+        return t.value
+      }))
+      const before=await conn.getAccountInfo(dst)
+      const minBalance=(before?unpackAccount(dst,before).amount:0n)+BigInt(floor)
+      const ix=[createAta(owner,src,user,SOL),createAta(owner,dst,owner,USDC),
+        SystemProgram.transfer({fromPubkey:owner,toPubkey:src,lamports:amount}),createSyncNativeInstruction(src),
+        new TransactionInstruction({programId:new PublicKey(ROUTER),keys,data:Buffer.from(route.data,'base64')}),
+        // SPL Token checks available funds even on a self-transfer.
+        transfer(dst,USDC,dst,owner,minBalance,6),createCloseAccountInstruction(src,owner,user)]
+      return {...await prepare(ix,[temp],tables,minBalance,amount),floor}
+    },
+    async pay(amount,memo){return prepare(sendInstructions(owner,new PublicKey(c.payee),amount,memo))},
+    async receipt(p){
+      const status=(await conn.getSignatureStatuses([p.sig],{searchTransactionHistory:true})).value[0]
+      if(status?.err)return {hold:'failed transaction'}
+      if(!status){
+        if(await conn.getBlockHeight('confirmed')>p.height)return {hold:'expired signature'}
+        const bytes=Buffer.from(p.raw,'base64')
+        const tx=VersionedTransaction.deserialize(bytes)
+        check(bs58.encode(tx.signatures[0])===p.sig && tx.message.staticAccountKeys[0].equals(owner),'SIGNED_BYTES')
+        const sent=await conn.sendRawTransaction(bytes,{maxRetries:1,preflightCommitment:'confirmed'})
+        check(sent===p.sig,'SIGNATURE')
+        return {}
+      }
+      if(status.confirmationStatus!=='finalized')return {}
+      const r=await conn.getTransaction(p.sig,{commitment:'finalized',maxSupportedTransactionVersion:0})
+      if(!r?.meta || !r.blockTime)return {}
+      const m=r.meta
+      check(!m.err && r.transaction.message.staticAccountKeys[0].equals(owner),'RECEIPT')
+      const usd=rows=>rows.filter(x=>x.owner===c.treasury && x.mint===String(USDC))
+        .reduce((n,x)=>n+BigInt(x.uiTokenAmount.amount),0n)
+      const usdc=Number(usd(m.postTokenBalances)-usd(m.preTokenBalances))
+      const keys=[...r.transaction.message.staticAccountKeys,...(m.loadedAddresses?.writable||[])]
+      const i=keys.findIndex(k=>k.equals(dst))
+      const rent=i<0?0:m.postBalances[i]-m.preBalances[i]
+      const sol=m.postBalances[0]-m.preBalances[0]+m.fee+rent
+      return {time:r.blockTime*1000,fee:m.fee,sol,usdc}
+    }
+  }
+}

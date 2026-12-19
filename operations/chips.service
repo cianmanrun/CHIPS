@@ -1,0 +1,19 @@
+[Unit]
+Description=CHIPS treasury and fulfillment worker
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=chips
+Group=chips
+WorkingDirectory=/opt/chips/operations
+EnvironmentFile=/etc/chips/worker.env
+ExecStart=/usr/bin/node run.mjs --once
+TimeoutStartSec=5min
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/chips
+UMask=0077

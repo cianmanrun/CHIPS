@@ -1,0 +1,196 @@
+import test from 'node:test'
+import {OnlinePumpSdk} from '@pump-fun/pump-sdk'
+import assert from 'node:assert/strict'
+import {cpSync,readFileSync,writeFileSync,mkdtempSync,rmSync} from 'node:fs'
+import {join} from 'node:path'
+import {tmpdir} from 'node:os'
+import {Keypair,Transaction} from '@solana/web3.js'
+import {fresh,locked,step,validate,units} from './engine.mjs'
+import {sendInstructions,commerce,checkChain} from './providers.mjs'
+import {publicView,publish} from './sync.mjs'
+import {project} from './project.mjs'
+
+const now=Date.UTC(2026,0,2)
+const key=()=>String(Keypair.generate().publicKey)
+const config={mint:key(),treasury:key(),payee:key(),dedicatedCreator:true,email:'private@example.invalid',
+  bags:12,asin:'B000000000',minClaimLamports:1000000,maxSwapLamports:500000000,minUsdPerSol:70,
+  reserveLamports:5000000,maxOrder:15000000,maxDaily:17000000,minCheckout:8000000,queue:['nvidia'],
+  destinations:{nvidia:{acceptedFood:true,maxShipments:2,address:{name:'private',recipient:'private',
+    phone:'private',address1:'private',city:'private',postalCode:'95051',state:'CA',country:'United States'}}}}
+const signature=n=>String(n).repeat(87)
+function fixture(){
+  const s=fresh(config)
+  const io={claim:async()=>({sig:signature(2)}),swap:async()=>({sig:signature(3),floor:25000000}),
+    receipt:async p=>({time:now,sol:p.kind==='fee'?300000000:p.kind==='swap'?-p.amount:0,fee:5000,
+      usdc:p.kind==='swap'?30000000:p.kind==='order'?-p.amount:0}),
+    cart:async()=> 'private-cart',create:async()=> 'private-id',order:async()=>({payment_ready:true,status:'Created',total:10.81}),
+    payment:async()=>({status:'pending',order_id:'private-id',recipient_address:config.payee,amount:'10.81',
+      memo:'SP3ND Order: ORD-123',order_number:'ORD-123',currency:'USDC'}),
+    pay:async()=>({sig:signature(4),raw:'private-bytes'})}
+  const tick=(offset=0)=>step(s,config,io,now+offset)
+  const advance=async n=>{while(n-->0)await tick()}
+  return {s,io,tick,advance}
+}
+test('integer amounts and invalid precision',()=>{
+  assert.equal(units(10.81),10810000)
+  assert.equal(units('0.000001'),1)
+  for(const n of [0,-1,'1e3',0.0000001,Infinity,NaN])assert.throws(()=>units(n))
+})
+test('consent, budget and network bindings',async()=>{
+  const offices=JSON.parse(readFileSync(new URL('../data/state.json',import.meta.url))).offices
+  validate(config,offices)
+  const c=structuredClone(config)
+  c.destinations.nvidia.acceptedFood=false
+  assert.throws(()=>validate(c,offices),/RECIPIENT/)
+  assert.throws(()=>validate({...config,maxDaily:2},offices),/BOUNDS/)
+  await assert.rejects(checkChain({getGenesisHash:async()=> 'devnet'},config),/MAINNET/)
+})
+test('checkout already registered on lost response reuses the exact key and body',async()=>{
+  const {s,io,tick,advance}=fixture()
+  await advance(5)
+  const requests=[]
+  io.create=async(...args)=>{requests.push(args);if(requests.length===1)throw Error('timeout');return 'ok'}
+  await assert.rejects(tick(),/timeout/)
+  await tick()
+  assert.equal(s.active.id,'ok')
+  assert.deepEqual(requests[0],requests[1])
+})
+test('review, cooldown, shipping and carried balance never authorize payment',async()=>{
+  const {io,s,advance,tick}=fixture()
+  await advance(6)
+  let shipping=0
+  io.order=async()=>({payment_ready:false,status:'Awaiting Review',total:10})
+  await tick()
+  io.order=async()=>({payment_ready:true,status:'Created',total:19})
+  assert.equal(await tick(300001),'carry forward')
+  io.order=async()=>({pricing_status:'shipping_selection_required',shipping_options:[{shipping_option_id:'no'}]})
+  io.shipping=async()=>shipping++
+  await tick(600002)
+  assert.equal(shipping,0)
+  assert.ok(!s.pending)
+})
+test('wrong payee, stale quote, bad currency, changing price and confirmed orders fail closed',async()=>{
+  const {s,io,tick,advance}=fixture()
+  await advance(6)
+  const quote=await io.payment()
+  for(const patch of [{recipient_address:key()},{currency:'SOL'},{amount:10.82},{order_id:'other'},{memo:'other'}]){
+    io.payment=async()=>({...quote,...patch})
+    await assert.rejects(tick(),/CHIPS_/)
+    assert.ok(!s.pending)
+  }
+  io.order=async()=>({payment_ready:true,quote_expires_at:new Date(now).toISOString()})
+  await assert.rejects(tick(),/EXPIRING/)
+  io.order=async()=>({payment_ready:true})
+  io.payment=async()=>({status:'confirmed'})
+  await tick()
+  assert.equal(s.hold,'external payment')
+  assert.ok(!s.pending)
+})
+test('uncertain finalized result pauses the original signature',async()=>{
+  const {s,io,tick,advance}=fixture()
+  await advance(8)
+  io.receipt=async()=>({})
+  await tick()
+  assert.equal(s.entries.length,2)
+  io.receipt=async()=>({hold:'expired signature'})
+  await tick()
+  assert.match(await tick(),/paused/)
+  assert.equal(s.pending.sig,signature(4))
+})
+test('payment, shipping, delivery, daily cap and privacy of all published routes',async t=>{
+  const {s,io,tick,advance}=fixture()
+  await advance(9)
+  assert.equal(s.credits,19190000)
+  io.order=async()=>({status:'Shipped'})
+  await tick()
+  assert.equal(s.boxes[0].status,'shipped')
+  io.order=async()=>({status:'Delivered'})
+  await tick(900001)
+  io.claim=async()=>null
+  assert.equal(await tick(3600001),'waiting')
+  const view=publicView(s,config)
+  assert.ok(!JSON.stringify(view).includes('private'))
+  const folder=mkdtempSync(join(tmpdir(),'chips-preview-'))
+  t.after(()=>rmSync(folder,{recursive:true,force:true}))
+  cpSync(new URL('../data',import.meta.url),folder,{recursive:true})
+  project(folder,view)
+  const read=p=>JSON.parse(readFileSync(join(folder,p+'.json')))
+  assert.equal(read('state').totals.bagsDelivered,12)
+  assert.equal(read('order/1/1').order.leftUsd,19.19)
+  assert.equal(read('office/nvidia').boxes[0].status,'delivered')
+  assert.equal(read('transactions').counts.all,3)
+  assert.equal(read('box/1').box.paySig,signature(4))
+  if(process.env.CHIPS_TEST_EXPORT)writeFileSync(process.env.CHIPS_TEST_EXPORT,JSON.stringify(view),{flag:'wx'})
+})
+test('database rollback, restart and refusal to replace history',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'chips-test-'))
+  t.after(()=>rmSync(dir,{recursive:true,force:true}))
+  const db=join(dir,'journal.sqlite')
+  await locked(db,s=>{s.pending={sig:'original'}},fresh(config))
+  await assert.rejects(locked(db,s=>{delete s.pending;throw Error('crash')}))
+  await locked(db,s=>assert.equal(s.pending.sig,'original'))
+  await assert.rejects(locked(db,()=>{},fresh(config)),/INITIALIZED/)
+  const {s,advance}=fixture()
+  await advance(9)
+  const view=publicView(s,config)
+  const send=async()=>Response.json({content:Buffer.from(JSON.stringify(view)).toString('base64'),sha:'test'})
+  await assert.rejects(publish(publicView(fresh(config),config),'',send),/HISTORY/)
+})
+test('offline USDC transaction is one checked transfer and one exact memo',()=>{
+  const kp=Keypair.generate(),to=Keypair.generate().publicKey,memo='SP3ND Order: ORD-123'
+  const tx=new Transaction({feePayer:kp.publicKey,recentBlockhash:key()}).add(...sendInstructions(kp.publicKey,to,10810000,memo))
+  tx.sign(kp)
+  const decoded=Transaction.from(tx.serialize())
+  assert.ok(decoded.verifySignatures())
+  assert.equal(decoded.instructions.length,2)
+  assert.equal(decoded.instructions[0].data.readBigUInt64LE(1),10810000n)
+  assert.equal(decoded.instructions[1].data.toString(),memo)
+})
+test('partner adapter locks endpoint and preserves idempotency header',async()=>{
+  const api=commerce(config,{},async(url,h,b)=>{
+    assert.equal(new URL(url).hostname,'us-central1-sp3nddotshop-prod.cloudfunctions.net')
+    assert.equal(h['Idempotency-Key'],'same-key')
+    return {order_id:b.cart_id}
+  })
+  assert.equal(await api.create({cart_id:'abc'},'same-key'),'abc')
+})
+
+test('payment registration survives a wallet retry without creating another attempt',async()=>{
+  const {io,s,advance,tick}=fixture()
+  await advance(7)
+  assert.ok(s.active.prepared)
+  io.payment=async()=>{throw Error('duplicate registration')}
+  await tick()
+  assert.equal(s.pending.kind,'order')
+})
+test('changed quote revision after registration stops before signing',async()=>{
+  const {io,s,advance,tick}=fixture()
+  await advance(7)
+  io.order=async()=>({payment_ready:true,quote_revision:2,status:'Created'})
+  await assert.rejects(tick(),/REFRESH_PAYMENT/)
+  assert.ok(!s.pending)
+})
+
+test('installed Pump SDK builds both fee claims and unwraps SOL offline',async()=>{
+  const creator=Keypair.generate()
+  const pump=new OnlinePumpSdk({getMultipleAccountsInfo:async()=>[null,null]})
+  const ixs=await pump.collectCoinCreatorFeeInstructions(creator.publicKey,creator.publicKey)
+  const programs=ixs.map(ix=>String(ix.programId))
+  assert.ok(programs.includes('6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P'))
+  assert.ok(programs.includes('pAMMBay6oceH9fJKBRHGP5D4bD4sWpmSwMn52FMfXEA'))
+  assert.equal(ixs.at(-1).data[0],9)
+  const tx=new Transaction({feePayer:creator.publicKey,recentBlockhash:key()}).add(...ixs)
+  tx.sign(creator)
+  assert.ok(Transaction.from(tx.serialize()).verifySignatures())
+})
+test('approved queue rotates, then stops after all shipment allowances',async()=>{
+  const {s,advance,io,tick}=fixture()
+  await advance(9)
+  io.order=async()=>({status:'Delivered'})
+  await tick()
+  io.claim=async()=>null
+  const c=structuredClone(config)
+  c.destinations.nvidia.maxShipments=1
+  assert.deepEqual(publicView(s,c).queue,[])
+  assert.equal(await step(s,c,io,now+90000000),'waiting')
+})

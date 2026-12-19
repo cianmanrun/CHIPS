@@ -3,6 +3,7 @@ import argparse
 import json
 import re
 import shutil
+import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -73,6 +74,13 @@ def build(output, base):
             raise ValueError("Inconsistent office " + office["id"])
     if state != json.loads(html.split('window.__ST=', 1)[1].split(';</script>', 1)[0]):
         raise ValueError('Refresh the embedded state in site/index.html')
+    data = output / 'data'
+    ledger = ROOT / 'operations' / 'public.json'
+    if ledger.is_file():
+        subprocess.run(['node', str(ROOT / 'operations' / 'project.mjs'), str(data), str(ledger)], check=True)
+        payload = (data / 'state.json').read_text('utf-8').replace('<', r'\u003c')
+        start, tail = html.split('window.__ST=', 1)
+        html = start + 'window.__ST=' + payload + ';</script>' + tail.split(';</script>', 1)[1]
     # Keep the initial UI atomic, including the route adapter. A stale CDN
     # copy of a script from an earlier Pages release cannot break startup.
     def embed_script(match):
@@ -93,9 +101,9 @@ def build(output, base):
         raise ValueError("Missing stylesheet")
     write(output / "index.html", html)
     routes = ["orders", "offices", "money", "rules"]
-    routes.extend("order/" + p.name for p in (DATA / "order").glob("*") if p.is_dir())
+    routes.extend("order/" + p.name for p in (data / "order").glob("*") if p.is_dir())
     for group in ("office", "box"):
-        routes.extend(group + "/" + p.stem for p in (DATA / group).glob("*.json"))
+        routes.extend(group + "/" + p.stem for p in (data / group).glob("*.json"))
     for route in routes:
         write(output / route / "index.html", html)
     write(output / "404.html", html)

@@ -1,0 +1,29 @@
+name: Verify CHIPS worker
+on:
+  push:
+    paths:
+      - 'operations/**'
+      - '!operations/public.json'
+      - '.github/workflows/worker.yml'
+  pull_request:
+    paths:
+      - 'operations/**'
+      - '.github/workflows/worker.yml'
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: operations
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm test
+      - run: node run.mjs --doctor

@@ -3,3 +3,11 @@ __pycache__/
 *.pyc
 .env
 .env.*
+
+node_modules/
+*.sqlite*
+*.db*
+*.key
+*.pem
+*.local.json
+private/

@@ -1,0 +1,35 @@
+{
+  "mint": "",
+  "treasury": "",
+  "payee": "",
+  "dedicatedCreator": false,
+  "asin": "",
+  "bags": null,
+  "minClaimLamports": null,
+  "maxSwapLamports": null,
+  "reserveLamports": null,
+  "minUsdPerSol": null,
+  "minCheckout": null,
+  "maxOrder": null,
+  "maxDaily": null,
+  "shippingOption": "",
+  "email": "",
+  "queue": [],
+  "destinations": {
+    "nvidia": {
+      "acceptedFood": false,
+      "maxShipments": 0,
+      "address": {
+        "name": "",
+        "recipient": "",
+        "address1": "",
+        "address2": "",
+        "city": "",
+        "state": "CA",
+        "postalCode": "95051",
+        "country": "United States",
+        "phone": ""
+      }
+    }
+  }
+}
