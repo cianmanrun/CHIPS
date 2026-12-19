@@ -1,4 +1,4 @@
-// Our own icons (20×20, 1.6 stroke) and the duck. icon('box') → an <svg> string.
+// Our own icons (20×20, 1.6 stroke) and the brand mark. icon('box') → an <svg> string.
 (function () {
   const P = {
     box: '<path d="M3 6.4 10 3l7 3.4v7.2L10 17l-7-3.4z"/><path d="m3 6.4 7 3.4 7-3.4M10 9.8V17"/>',
@@ -25,13 +25,5 @@
   };
   window.icon = (name, cls = '') => `<svg class="ic ${cls}" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[name] || ''}</svg>`;
 
-  // the duck, side view, facing right. Flat: body, wing, head, beak, eye.
-  const DUCK = '<path class="d-body" d="M5.2 19.6c-.6 4.8.4 11.9 5.2 15.9 4.6 3.9 12.6 4.6 19 3.2 6.9-1.5 11.3-6 11.3-11.1 0-3.4-2.2-5.6-5.6-6.3-2.4-.5-4.7-.2-6.7.6-1.9.8-4.4 1.2-7.2.6-4.6-1-7.7-3.7-11-3.6-2.4.1-4.7.5-5 .7z"/>'
-    + '<path class="d-wing" d="M14.6 25.4c3.7-1.2 8.8-.9 12.1 1.6 1.2.9.9 2.6-.6 3-4 1.3-8.8.9-11.7-1.1-1.4-1-1.3-3 .2-3.5z"/>'
-    + '<circle class="d-body" cx="30.4" cy="12.6" r="8.6"/>'
-    + '<path class="d-beak" d="M37.6 11.1c2.8-.6 5.6-.2 6.9 1.3.6.7.3 1.6-.5 2-1.3.6-1.4 1.6-2.6 2.2-1.6.8-3.7.4-5.2-.4z"/>'
-    + '<circle class="d-eye" cx="32.4" cy="10.4" r="1.45"/><circle class="d-shine" cx="32.9" cy="9.9" r=".45"/>';
-  // the logo: a photo of a rubber duck, background cut out (public/img/duck-512.png; duck-160.png for small places)
-  window.duck = (cls = '', big = false) => `<img class="duck ${cls}" src="/img/${big ? 'duck-512' : 'duck-160'}.png" alt="" aria-hidden="true">`;
-  window.DUCK_PATHS = DUCK;
+  window.chipMark = (cls = '') => `<img class="snack ${cls}" src="/img/chips.png" alt="" aria-hidden="true">`;
 })();

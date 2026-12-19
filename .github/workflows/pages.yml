@@ -1,4 +1,4 @@
-name: Publish Cup
+name: Publish CHIPS
 on:
   push:
     branches: [main]

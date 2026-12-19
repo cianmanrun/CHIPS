@@ -1,4 +1,4 @@
-﻿"""Rubber Duck public frontend archive. Run with Python 3.9+."""
+﻿"""CHIPS public frontend. Run with Python 3.9+."""
 import argparse
 import json
 import math
@@ -44,8 +44,8 @@ def orders(query):
     counts["all"] = len(rows)
     for r in rows:
         counts[r["status"]] += 1
-        counts["ducks"] += int(r["ducks"]>0)
-    if status=="ducks": rows=[r for r in rows if r["ducks"]>0]
+        counts["bags"] += int(r["bags"]>0)
+    if status=="bags": rows=[r for r in rows if r["bags"]>0]
     elif status in counts and status!="all": rows=[r for r in rows if r["status"]==status]
     else: status="all"
     if sort=="old": rows=list(reversed(rows))

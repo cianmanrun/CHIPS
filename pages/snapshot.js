@@ -1,5 +1,5 @@
 // Static counterpart to server.py. All snapshot requests stay under the Pages project.
-window.DuckPages = (() => {
+window.ChipsPages = (() => {
   const base = new URL('../', document.currentScript.src).pathname.replace(/\/$/, '');
   const cache = new Map();
 
@@ -42,10 +42,10 @@ window.DuckPages = (() => {
     counts.all = rows.length;
     for (const order of rows) {
       counts[order.status]++;
-      if (order.ducks > 0) counts.ducks++;
+      if (order.bags > 0) counts.bags++;
     }
     let status = query.get('status') || 'all';
-    if (status === 'ducks') rows = rows.filter(order => order.ducks > 0);
+    if (status === 'bags') rows = rows.filter(order => order.bags > 0);
     else if (status !== 'all' && Object.hasOwn(counts, status)) rows = rows.filter(order => order.status === status);
     else status = 'all';
     const sort = query.get('sort') === 'old' ? 'old' : 'new';

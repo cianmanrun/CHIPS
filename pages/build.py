@@ -32,13 +32,13 @@ def build(output, base):
     app = assets(text("js/app.js"))
     app = app.replace('href="/', 'href="' + base + '/')
     for expr in ["h", "href", "b.order ? `/order/${b.order}` : '/orders'"]:
-        app = app.replace('href="${' + expr + '}"', 'href="${DuckPages.path(' + expr + ')}"')
-    app = app.replace("const p = location.pathname;", "const p = DuckPages.routePath(location.pathname);")
-    app = app.replace(r"location.pathname.replace(/\/$/, '') || '/'", "DuckPages.routePath(location.pathname)")
-    app = app.replace("history.pushState(null, '', url)", "history.pushState(null, '', DuckPages.path(url))")
-    app = app.replace("history.replaceState(null, '', '/orders'", "history.replaceState(null, '', DuckPages.path('/orders')")
-    app = app.replace("url.pathname.startsWith('/api')", "!url.pathname.startsWith(DuckPages.base + '/')")
-    app = re.sub(r"(?<!\w)fetch\((?=['\x60]/api/)", "DuckPages.api(", app)
+        app = app.replace('href="${' + expr + '}"', 'href="${ChipsPages.path(' + expr + ')}"')
+    app = app.replace("const p = location.pathname;", "const p = ChipsPages.routePath(location.pathname);")
+    app = app.replace(r"location.pathname.replace(/\/$/, '') || '/'", "ChipsPages.routePath(location.pathname)")
+    app = app.replace("history.pushState(null, '', url)", "history.pushState(null, '', ChipsPages.path(url))")
+    app = app.replace("history.replaceState(null, '', '/orders'", "history.replaceState(null, '', ChipsPages.path('/orders')")
+    app = app.replace("url.pathname.startsWith('/api')", "!url.pathname.startsWith(ChipsPages.base + '/')")
+    app = re.sub(r"(?<!\w)fetch\((?=['\x60]/api/)", "ChipsPages.api(", app)
     write(output / "js/app.js", app)
     write(output / "js/icons.js", assets(text("js/icons.js")))
     write(output / "css/app.css", assets(text("css/app.css")))
@@ -47,7 +47,7 @@ def build(output, base):
     # local server's upstream fallback when the visitor pans outside the archive.
     maps = SITE / "maps"
     names = sorted(p.relative_to(maps).as_posix() for p in maps.rglob("*") if p.is_file())
-    manifest = "const duckMapCache = new Set(" + json.dumps(names, separators=(",", ":")) + ");\n"
+    manifest = "const chipMapCache = new Set(" + json.dumps(names, separators=(",", ":")) + ");\n"
     maplib = assets(text("js/map.js"))
     start = maplib.index("        if (url.startsWith('https://tiles.openfreemap.org/'))")
     end = maplib.index("        return {url};", start)
@@ -57,18 +57,25 @@ def build(output, base):
         if (url.startsWith(ofm)) key = 'ofm/' + decodeURIComponent(url.slice(ofm.length));
         if (url.startsWith(esri)) key = 'esri/' + url.slice(esri.length) + '.jpg';
         if (key === 'ofm/planet') key = 'ofm/planet.json';
-        if (key && duckMapCache.has(key)) return {url: new URL(DuckPages.path('/maps/' + key), location.origin).href};
+        if (key && chipMapCache.has(key)) return {url: new URL(ChipsPages.path('/maps/' + key), location.origin).href};
 """ + maplib[end:]
     write(output / "js/map.js", manifest + maplib)
     ui = assets(text("js/ui.js")).replace('href="/', 'href="' + base + '/')
     tile = 'esri/${z}/${ty + j}/${tx + i}.jpg'
-    ui = ui.replace('src="/maps/' + tile + '"', 'src="${duckMapCache.has(`' + tile + '`) ? DuckPages.path(`/maps/' + tile + '`) : `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${ty + j}/${tx + i}`}"')
+    ui = ui.replace('src="/maps/' + tile + '"', 'src="${chipMapCache.has(`' + tile + '`) ? ChipsPages.path(`/maps/' + tile + '`) : `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${ty + j}/${tx + i}`}"')
     write(output / "js/ui.js", ui)
 
     html = assets(text("index.html")).replace("<head>", '<head>\n<script src="' + base + '/js/snapshot.js"></script>', 1)
+    state = json.loads((DATA / "state.json").read_bytes())
+    for office in state["offices"]:
+        detail = json.loads((DATA / "office" / (office["id"] + ".json")).read_bytes())
+        if detail["office"] != office:
+            raise ValueError("Inconsistent office " + office["id"])
+    if state != json.loads(html.split('window.__ST=', 1)[1].split(';</script>', 1)[0]):
+        raise ValueError('Refresh the embedded state in site/index.html')
     write(output / "index.html", html)
     routes = ["orders", "offices", "money", "rules"]
-    routes.extend("order/" + p.name for p in (DATA / "order").iterdir() if p.is_dir())
+    routes.extend("order/" + p.name for p in (DATA / "order").glob("*") if p.is_dir())
     for group in ("office", "box"):
         routes.extend(group + "/" + p.stem for p in (DATA / group).glob("*.json"))
     for route in routes:

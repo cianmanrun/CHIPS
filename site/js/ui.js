@@ -59,20 +59,20 @@
   function label(b, o, treasury) {
     const q = b.quote || {}, pack = window.__ST.pack;
     const maps = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(`${o.street}, ${o.city}, ${o.state} ${o.zip}`);
-    const code = q.orderNumber || `DUCK-${String(b.id).padStart(4, '0')}`;
+    const code = q.orderNumber || `CHIPS-${String(b.id).padStart(4, '0')}`;
     const ln = (k, v) => `<div class="ln"><span class="k">${k}</span><span>${v}</span></div>`;
     return `<div class="label">
-      <div class="lh"><span class="l">${duck()}<b>Rubber Duck</b></span><span class="no">BOX ${String(b.id).padStart(3, '0')}</span><img src="${logo(o.logo)}" alt="${esc(o.company)}"></div>
+      <div class="lh"><span class="l">${chipMark()}<b>CHIPS</b></span><span class="no">BOX ${String(b.id).padStart(3, '0')}</span><img src="${logo(o.logo)}" alt="${esc(o.company)}"></div>
       <div class="addr">
-        <div><div class="k">From</div><div class="v">Rubber Duck treasury<br>${treasury ? ext('https://solscan.io/account/' + treasury, esc(short(treasury))) : 'Solana wallet, published at launch'}<br>via ${ext('https://sp3nd.shop', 'sp3nd.shop')}</div></div>
+        <div><div class="k">From</div><div class="v">CHIPS treasury<br>${treasury ? ext('https://solscan.io/account/' + treasury, esc(short(treasury))) : 'Solana wallet, published at launch'}<br>via ${ext('https://sp3nd.shop', 'sp3nd.shop')}</div></div>
         <div><div class="k">To</div><a class="to" href="/office/${o.id}">${esc(o.company)} · ${esc(o.name)}</a><div class="v"><a class="ext" href="${maps}" target="_blank" rel="noopener">${esc(o.street)}, ${esc(o.city)}, ${esc(o.state)} ${esc(o.zip)}${icon('ext')}</a></div></div>
       </div>
       <div class="lines">
-        ${ln('Contents', `${n(b.ducks)} rubber ducks: ${n(b.packs)} × ${ext(b.asin ? `https://www.amazon.com/dp/${b.asin}` : pack.url, `${n(b.ducks / b.packs)}-pack on Amazon`)}`)}
+        ${ln('Contents', `${n(b.bags)} bags of chips: ${n(b.packs)} × ${ext(b.asin ? `https://www.amazon.com/dp/${b.asin}` : pack.url, `${n(b.bags / b.packs)}-pack on Amazon`)}`)}
         ${ln('Paid', b.paySig ? `${ext('https://solscan.io/tx/' + b.paySig, `${usd(b.totalUsd)} USDC`)}${b.payment?.to ? ` to SP3ND ${ext('https://solscan.io/account/' + b.payment.to, esc(short(b.payment.to)))}` : ''}` : q.total ? `${usd(q.total)} priced, not paid yet` : '—')}
         ${b.payment?.memo ? ln('Memo', `${esc(b.payment.memo)} <span class="mut">(on chain, same as the SP3ND order)</span>`) : ''}
         ${ln('SP3ND', q.orderNumber ? `${esc(q.orderNumber)} · ${ext('https://sp3nd.shop', 'sp3nd.shop')}` : '—')}
-        ${q.total ? ln('Price', `ducks ${usd(q.subtotal)} + tax ${usd(q.tax)} + shipping ${q.shipping ? usd(q.shipping) : 'free'}${q.fee ? ` + SP3ND fee ${usd(q.fee)}` : ''} = ${usd(q.total)}`) : ''}
+        ${q.total ? ln('Price', `bags ${usd(q.subtotal)} + tax ${usd(q.tax)} + shipping ${q.shipping ? usd(q.shipping) : 'free'}${q.fee ? ` + SP3ND fee ${usd(q.fee)}` : ''} = ${usd(q.total)}`) : ''}
         ${ln('Amazon', b.amazonOrderIds?.length ? b.amazonOrderIds.map(esc).join(', ') : '—')}
         ${ln('Tracking', b.trackingUrl ? ext(b.trackingUrl, esc(b.tracking || 'Track')) : b.tracking ? esc(b.tracking) : '—')}
       </div>

@@ -1,15 +1,17 @@
-# Cup
+# CHIPS
 
-[Open the Rubber Duck archive](https://cianmanrun.github.io/Cup/)
+[Project site](https://cianmanrun.github.io/CHIPS/)
 
-This is a copy of the Rubber Duck public frontend and its December 11, 2026, 18:42 UTC snapshot. Orders, shipments and transaction history reflect that snapshot. External sites and map tiles beyond the cache require internet access.
+An independent proposal to fund potato chip deliveries to AI teams with creator fees. The public directory shows proposed destinations. It does not represent partnerships or confirmed deliveries.
 
-## Run locally
+This is a pre-launch frontend. The contract and X account are unset. There are no purchases, payments or fulfillment integrations running. The packaging is a concept. Public office descriptions, credits and map tiles support the directory.
 
-Run `python server.py --open` with Python 3.9+ or double-click `start.cmd` on Windows. The local server listens on 127.0.0.1:8746.
+## Local preview
 
-## GitHub Pages
+Run `python server.py --open` with Python 3.9+ or double-click `start.cmd` on Windows. The local server listens at http://127.0.0.1:8746/.
 
-Each push to main builds and publishes a static copy with GitHub Actions. The build reads the Pages base path, creates direct links for the archived details and uses the browser to filter and paginate the saved JSON. No live order processing or payment backend is included.
+## Publication
 
-To preview the same build, run `python pages/build.py dist/Cup --base /Cup` with a fresh output directory and then `python -m http.server 8123 --bind 127.0.0.1 --directory dist`. Open http://127.0.0.1:8123/Cup/.
+Pushes to main publish via GitHub Actions with the Pages base path. To preview the static build use `python pages/build.py dist/CHIPS --base /CHIPS` with a fresh output directory, then `python -m http.server 8123 --bind 127.0.0.1 --directory dist` and visit http://127.0.0.1:8123/CHIPS/.
+
+Data comes from the public JSON files under `data`. The first render embeds the same state in `site/index.html`. The build checks that the two copies agree. Publish verified events only. Keep credentials outside this repository.
