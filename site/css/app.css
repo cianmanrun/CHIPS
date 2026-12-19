@@ -817,11 +817,4 @@ img.snack { object-fit:cover; clip-path:inset(0); object-position:center; mix-bl
 .fcard .ph.pack { background-size:contain; }
 .fcard .ph.pack .sticker { top:9px; left:9px; }
 @media(max-width:420px){.top .social {gap:9px}.top .buy {padding:0 9px;font-size:13px}.top{padding:10px 12px;gap:6px}}
-@media(max-width:365px){.top .buy img{height:14px}.top .buy{gap:5px}.top .social,.top .buy{white-space:nowrap}.top .logo{gap:5px}.top .buy{font-size:12px;padding:0 7px}.top .social {gap:7px}.top .ca {font-size:11px}}
-
-.mini.fee-link { align-items:center; }
-.fee-link span { text-align:right; }
-.fee-link:hover,.fee-link:focus-visible { background:var(--gold-tint); }
-@media(min-width:701px) and (max-width:1060px){.mini.fee-link{align-items:flex-start}.fee-link span{text-align:left}}
-@media(max-width:365px){.top .buy {gap:4px;padding:0 6px}.top .logo{gap:3px}.top .social{gap:6px}}
-.tabs-m a[data-nav="/rules"] { white-space:nowrap; flex-basis:clamp(70px,20vw,90px);flex-grow:0; }
+@media(max-width:365px){.top .buy img,.top .buy .ic{display:none}.top .social,.top .buy{white-space:nowrap}.top .logo{gap:5px}.top .buy{font-size:12px;padding:0 7px}.top .social {gap:7px}.top .ca {font-size:11px}}

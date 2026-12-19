@@ -52,7 +52,7 @@ def render(folder, base):
               shell.querySelectorAll('.mapbox').forEach(el => el.replaceChildren());
               return shell.outerHTML + document.querySelector('#tabs').outerHTML;
             }""")
-            if errors or "Buy $CHIPS" not in html or "<script" in html.lower():
+            if errors or 'id="view"' not in html or 'data-nav="/rules"' not in html or "<script" in html.lower():
                 raise RuntimeError((file, errors))
             before, rest = source.split('<div class="shell">', 1)
             after = rest.split('<nav class="tabs-m" id="tabs"></nav>', 1)[1]

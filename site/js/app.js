@@ -6,7 +6,7 @@
   let page = null; // { kind, refresh() }
   let maps = [];
 
-  const NAV = [['/', 'Home', 'home'], ['/orders', 'Orders', 'box'], ['/offices', 'Offices', 'office'], ['/money', 'Transactions', 'coin'], ['/rules', 'How it works', 'rules']];
+  const NAV = [['/', 'Home', 'home'], ['/orders', 'Orders', 'box'], ['/offices', 'Offices', 'office'], ['/money', 'Transactions', 'coin'], ['/rules', 'Rules', 'rules']];
   const T = () => esc(st.coin.ticker);
 
   const coName = o => (o.company === 'The Boring Company' ? 'Boring Co.' : o.company);
@@ -38,17 +38,14 @@
   function chrome() {
     const ca = st.coin.launched
       ? `<button class="cabox" data-copy="${esc(st.coin.mint)}"><span class="k">Contract<span>copy</span></span><span class="v">${esc(short(st.coin.mint))}${icon('copy')}</span></button>`
-      : '<div class="cabox"><span class="k">Contract<span>Pre-launch</span></span><span class="v">TBA</span></div>';
+      : '<div class="cabox"><span class="k">Contract</span><span class="v">TBA</span></div>';
     const social = (compact=false) => {
       const mark=`<img src="${logo('x.svg')}" alt="X">`;
       return st.xUrl
         ? `<a class="xl" href="${esc(st.xUrl)}" target="_blank" rel="noopener" aria-label="CHIPS on X">${mark}${compact?'':'Follow on X'}</a>`
         : `<span class="xl" title="CHIPS on X · TBA" aria-label="X account to be announced">${mark}${compact?'':'Account TBA'}</span>`;
     };
-    const pump = st.coin.launched && st.coin.mint
-      ? 'https://pump.fun/coin/' + encodeURIComponent(st.coin.mint)
-      : 'https://pump.fun/';
-    const buy = `<a class="buy" href="${esc(pump)}" target="_blank" rel="noopener" title="${st.coin.launched && st.coin.mint ? 'Open $CHIPS on pump.fun' : 'Pre-launch · Opens the pump.fun homepage'}"><img src="${logo('pumpfun.svg')}" alt="">Buy $CHIPS</a>`;
+    const buy = st.coin.launched && st.coin.mint ? `<a class="buy" href="${esc(st.coin.pumpUrl)}" target="_blank" rel="noopener"><img src="${logo('pumpfun.svg')}" alt="">Buy $CHIPS</a>` : `<a class="buy" href="/rules">${icon('rules')}How it works</a>`;
     $('#side').innerHTML = `
       <a class="logo" href="/">${chipMark()}<span><b>CHIPS</b><span>$${T()}</span></span></a>
       <nav>${NAV.map(([h, t, ic]) => `<a href="${h}" data-nav="${h}">${icon(ic)}${t}</a>`).join('')}</nav>
@@ -71,7 +68,7 @@
     maps.forEach(m => m.remove()); maps = [];
     const p = location.pathname.replace(/\/$/, '') || '/'; let m;
     const section = p.split('/')[1];
-    const title = {orders:'Orders',offices:'Offices',money:'Transactions',rules:'How it works',order:'Order',office:'Office',box:'Shipment'}[section];
+    const title = {orders:'Orders',offices:'Offices',money:'Transactions',rules:'Rules',order:'Order',office:'Office',box:'Shipment'}[section];
     document.title = title ? 'CHIPS · '+title : 'CHIPS · The unofficial chip supplier for AI companies';
     if (p === '/') home();
     else if (p === '/orders') ordersPage();
@@ -82,9 +79,7 @@
     else if (p === '/rules') rulesPage();
     else if ((m = p.match(/^\/box\/(\d+)$/))) boxPage(m[1]);
     else notFound('This page does not exist', 'Check the address, or start from the top.');
-    if (location.hash === '#transactions' && document.getElementById('transactions')) {
-      document.getElementById('transactions').scrollIntoView({block:'start'});
-    } else window.scrollTo(0, 0);
+    window.scrollTo(0, 0);
     markNav();
   }
   document.addEventListener('click', e => {
@@ -93,7 +88,7 @@
     const url = new URL(a.href, location.href);
     if (url.origin !== location.origin || url.pathname.startsWith('/api') || /\.\w+$/.test(url.pathname)) return;
     e.preventDefault();
-    go(url.pathname + url.search + url.hash);
+    go(url.pathname + url.search);
   });
   window.addEventListener('popstate', route);
 
@@ -121,7 +116,7 @@
           <p class="lead">Everyone needs more chips. After launch, we’ll use $CHIPS creator fees to ship bags of potato chips to AI teams, one office at a time.</p>
 
           <div class="acts">
-            <a class="btn goldb" href="/money">${icon('coin')}Follow the fees</a>
+            ${st.coin.launched && st.coin.mint ? `<a class="btn goldb" href="${esc(st.coin.pumpUrl)}" target="_blank" rel="noopener"><img src="${logo('pumpfun.svg')}" alt="">Buy $CHIPS</a>` : `<a class="btn goldb" href="/money">${icon('coin')}Follow the fees</a>`}
             <a class="btn inkb" href="/orders">${icon('box')}See the orders</a>
           </div>
         </div>
@@ -169,7 +164,7 @@
       <div class="minis">
         <div class="mini"><b>${cnt('deliv', t.bagsDelivered)}</b><span>Bags delivered</span></div>
         <div class="mini"><b>${cnt('way', t.bagsOnTheWay)}</b><span>Bags on the way</span></div>
-        <a class="mini fee-link" href="/money#transactions"><b>${cnt('fees', t.feesUsd, 'usd')}</b><span>Creator fees collected</span></a>
+        <div class="mini"><b>${cnt('fees', t.feesUsd, 'usd')}</b><span>Creator fees collected</span></div>
       </div>`;
   }
 
@@ -502,22 +497,20 @@
       ${head('How the money moves', 'The plan for turning creator fees into potato chips. The ledger below tracks confirmed transfers.')}
       <div class="flow" id="flow"></div>
     </section>
-    <section class="sec" id="transactions">${head('Transactions', 'Confirmed treasury activity, newest first. Select a transaction to check it on Solscan.')}
+    <section class="sec">${head('Transactions', 'Confirmed treasury activity, newest first. Select a transaction to check it on Solscan.')}
       <div class="totals txsum" id="txsum"></div>
       <div class="txtabs" id="txtabs"></div>
       <div class="txlist" id="txlist"></div>
       <div class="txpages" id="txpages"></div>
     </section>`);
     page = { kind: 'money', refresh() { if (tx.page === 1) loadTx(); return loadMoney(); } };
-    Promise.all([loadMoney(), loadTx()]).then(() => {
-      if (location.hash === '#transactions') document.getElementById('transactions')?.scrollIntoView({block:'start'});
-    });
+    loadMoney(); loadTx();
   }
 
   // ---------------- rules ----------------
   function rulesPage() {
     $('#view').innerHTML = shell(`<section class="sec first">
-      ${head('How it works', 'Our plan is to turn $CHIPS creator fees into shipments of potato chips. These are the rules for every order.')}
+      ${head('Rules', '')}
       <div class="rules">${[
         ['box', 'Real potato chips', 'Sealed snack bags in multipacks. One bag counts as one, regardless of flavor.'],
         ['pin', 'Company offices only', 'Only public business addresses that accept food deliveries. We skip offices that decline.'],
