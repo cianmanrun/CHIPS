@@ -22,3 +22,16 @@ SQLite serializes decisions and saves the cart and checkout key before the order
 Stop new work with `touch /var/lib/chips/journal.sqlite.pause` and `systemctl disable --now chips.timer`. Let any active invocation exit. A signed transaction already sent may still settle. Reconcile external orders and wallet history before removing the pause file. Restoring a held order requires explicit operator review. Avoid changing private configuration while a transaction is pending.
 
 The sync task compares the public prefix before GitHub writes, uses the existing content SHA and sends only allowlisted fields to operations/public.json. The Pages builder validates entries, regenerates order / office / box / money routes and embeds the same state on every page. Publishing is asynchronous. No recipient contacts, tracking numbers, private order IDs, raw transactions or API credentials are exported. The public chain itself reveals payer, payee and payment memo. The public snapshot caps at 1 MB. Archive and extend the index before reaching it. For a local Pages preview run `python pages/build.py dist` from the repo root with a fresh target, then `python -m http.server 8080 --directory dist`. Never serve the repository root.
+
+
+## Before the token launch
+
+No mint, signer, wallet funding or checkout permission is needed to apply via the [partner form](https://www.sp3nd.shop/partner-api/apply). Approval is external. If the form returns an internal error, check for an existing confirmation before resubmitting. Contact the support address in the [partner documentation](https://www.sp3nd.shop/partner-api/docs) with the platform name, time in UTC and endpoint. Never include API secrets.
+
+Once credentials have been provisioned, load just SP3ND_API_KEY and SP3ND_API_SECRET from the service environment and run `node run.mjs --check-partner`. The only call is GET getPartnerKpis. This probes reporting access without requesting individual orders, creating a cart, signing or publishing. Reporting access alone does not verify checkout or fulfillment. If credentials are missing the check exits locally without a request.
+
+## Schedule and recovery
+
+The systemd timer wakes the single worker every UTC minute, including the hour boundary. Only the first successful check in each new UTC hour can start a fee claim. The worker can open at most one cart per UTC hour. A reboot checks the current window without replaying missed hours. An expired cart with no order ID can be replaced at the next eligible hour. A delayed or manually reviewed order retains its original ID and blocks new checkouts. Budget and shipment limits are rechecked before approval.
+
+On an HTTP 429 or temporary provider error, retry intervals increase from one minute to a maximum of 30 minutes. A signed transaction has separate recovery rules. Before calling createPartnerTransaction the worker commits its intent. A process restart with an unresolved intent or a lost registration response switches to order polling only. After 30 minutes without resolution it enters a review hold. Never repeat the payment registration to force a delivery. Check `node run.mjs --status` for the private hold reason, retry timestamp and pending signature.

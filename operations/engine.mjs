@@ -1,4 +1,4 @@
-import {createHash} from 'node:crypto'
+import {createHash,randomUUID} from 'node:crypto'
 import {DatabaseSync} from 'node:sqlite'
 
 export function check(ok, code) {
@@ -84,7 +84,50 @@ function settle(s,c,p,r) {
   s.entries.push(row)
   delete s.pending
 }
+const registrationPermits=new WeakMap()
+// Persist the intent before calling the one-shot payment registration endpoint.
+// A lost response is ambiguous. Never create a second registration on restart.
 export async function step(s,c,io,now=Date.now()) {
+  check(s.mint===c.mint && s.treasury===c.treasury,'IDENTITY')
+  if(s.retryAt>now && !s.pending)return 'retry scheduled'
+  try{
+    const result=await advance(s,c,io,now)
+    delete s.retryAt
+    delete s.retries
+    return result
+  }catch(err){
+    const code=err.message?.replace(/^CHIPS_/,'')
+    const a=s.active
+    if(a && !a.id && code==='CART_EXPIRED'){
+      delete s.active
+      return 'cart expired'
+    }
+    if(a && !s.pending && ['PAYMENT_SETTLEMENT_IN_PROGRESS','PAYMENT_ATTEMPT_EXISTS'].includes(code)){
+      a.monitorSince??=now
+      a.poll=now+60000
+      return 'payment pending'
+    }
+    if(a && !s.pending && ['ORDER_NOT_PAYABLE','PAYMENT_SETTLEMENT_UNKNOWN','IDEMPOTENCY_CONFLICT',
+      'PAYMENT_ATTEMPT_INVALID','PAYMENT_AMOUNT_INVALID','PAYMENT_TOTAL_INVALID','TEST_PAYMENT_UNSUPPORTED',
+      'REFRESH_PAYMENT','PAYMENT_IDENTITY','PRICE_OR_LIMIT'].includes(code)){
+      s.hold='checkout review '+code
+      return 'reconciliation required'
+    }
+    if(a && !s.pending && ['QUOTE_EXPIRED','QUOTE_REVISION_MISMATCH','ORDER_CHANGED','ORDER_NOT_PAYMENT_READY','EXPIRING_QUOTE'].includes(code)){
+      if(a.prepared || a.monitorSince!=null){s.hold='quote changed after registration';return 'reconciliation required'}
+      delete a.registering
+      a.poll=now+60000
+      return 'quote pending'
+    }
+    if(!s.pending && (code==='RATE_LIMITED'||/^HTTP_5[0-9]{2}$/.test(code))){
+      s.retries=Math.min(6,(s.retries||0)+1)
+      s.retryAt=now+Math.min(1800000,60000*2**(s.retries-1))
+      return 'retry scheduled'
+    }
+    throw err
+  }
+}
+async function advance(s,c,io,now) {
   check(s.mint===c.mint && s.treasury===c.treasury,'IDENTITY')
   if (s.hold) return 'paused: '+s.hold
   if (s.pending) {
@@ -110,7 +153,7 @@ export async function step(s,c,io,now=Date.now()) {
     return 'tracking'
   }
   const hour=Math.floor(now/3600000)
-  if(s.claimHour!==hour){
+  if(s.claimHour==null || s.claimHour<hour){
     const tx=await io.claim()
     s.claimHour=hour
     if(tx){ s.pending={...tx,kind:'fee'}; return 'claim prepared' }
@@ -123,7 +166,7 @@ export async function step(s,c,io,now=Date.now()) {
   const available=allowance(s,c,now)
   if(!s.active) {
     const office=nextOffice(s,c)[0]
-    if(!office || s.cartHour===hour || available<c.minCheckout) return 'waiting'
+    if(!office || s.cartHour>=hour || available<c.minCheckout) return 'waiting'
     const cart=await io.cart(c.asin,c.destinations[office].address.postalCode)
     check(typeof cart==='string' && cart.length,'INVALID_CART')
     const payload={cart_id:cart,customer_email:c.email,shipping_address:c.destinations[office].address}
@@ -141,11 +184,22 @@ export async function step(s,c,io,now=Date.now()) {
     a.id=id
     return 'checkout created'
   }
+  if(a.registering && (!a.registering.permit || registrationPermits.get(io)!==a.registering.permit)){
+    a.monitorSince??=now
+  }
   if(a.poll>now) return 'quote pending'
   const o=await io.order(a.id)
   if(/cancel|refund|failed|return|^paid$|purchased|shipped|delivered/i.test(o.status)){
     s.hold='check external order'
     return 'reconciliation required'
+  }
+  if (a.monitorSince!=null){
+    if(now-a.monitorSince>=1800000){
+      s.hold='registration unresolved'
+      return 'reconciliation required'
+    }
+    a.poll=now+60000
+    return 'payment pending'
   }
   if (o.payment_ready!==true) {
     if(o.pricing_status==='shipping_selection_required'){
@@ -163,7 +217,19 @@ export async function step(s,c,io,now=Date.now()) {
   if (a.prepared) {
     check(a.revision===(o.quote_revision??null) && now-a.preparedAt<240000,'REFRESH_PAYMENT')
   }
-  const payment=a.prepared || await io.payment(a.id)
+  if(!a.prepared && !a.registering){
+    const permit=randomUUID()
+    registrationPermits.set(io,permit)
+    a.registering={permit,at:now,revision:o.quote_revision??null,amount:quote==null?null:units(quote)}
+    return 'registration reserved'
+  }
+  if(!a.prepared && (a.registering.revision!==(o.quote_revision??null) ||
+      a.registering.amount!==(quote==null?null:units(quote)))){
+    delete a.registering
+    return 'quote pending'
+  }
+  const payment=a.prepared || await registerOnce(a,io,now)
+  if(!payment)return 'payment pending'
   if(payment.status==='confirmed'){s.hold='external payment';return 'reconciliation required'}
   check(payment.status==='pending' && payment.currency==='USDC' && payment.order_id===a.id &&
     payment.recipient_address===c.payee && payment.memo && payment.memo===('SP3ND Order: '+payment.order_number) &&
@@ -171,6 +237,7 @@ export async function step(s,c,io,now=Date.now()) {
   const amount=units(payment.amount)
   check(amount<=available && (quote==null || units(quote)===amount),'PRICE_OR_LIMIT')
   if(!a.prepared) {
+    delete a.registering
     a.prepared=payment
     a.revision=o.quote_revision??null
     a.preparedAt=now
@@ -178,4 +245,22 @@ export async function step(s,c,io,now=Date.now()) {
   }
   s.pending={...await io.pay(amount,payment.memo),amount,to:c.payee,kind:'order',quoted:iso(now)}
   return 'payment prepared'
+}
+
+async function registerOnce(a,io,now){
+  try{
+    registrationPermits.delete(io)
+    const payment=await io.payment(a.id)
+    check(payment && typeof payment.status==='string','PAYMENT_RESPONSE')
+    return payment
+  }catch(error){
+    if(error.message==='CHIPS_RATE_LIMITED')delete a.registering
+    if(['CHIPS_ORDER_NOT_PAYMENT_READY','CHIPS_QUOTE_EXPIRED','CHIPS_QUOTE_REVISION_MISMATCH',
+        'CHIPS_ORDER_CHANGED','CHIPS_RATE_LIMITED','CHIPS_ORDER_NOT_PAYABLE',
+        'CHIPS_TEST_PAYMENT_UNSUPPORTED','CHIPS_PAYMENT_SETTLEMENT_UNKNOWN'].includes(error.message))
+      throw error
+    a.monitorSince=now
+    a.poll=now+60000
+    return null
+  }
 }

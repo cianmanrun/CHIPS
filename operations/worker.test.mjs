@@ -6,7 +6,7 @@ import {join} from 'node:path'
 import {tmpdir} from 'node:os'
 import {Keypair,Transaction} from '@solana/web3.js'
 import {fresh,locked,step,validate,units} from './engine.mjs'
-import {sendInstructions,commerce,checkChain} from './providers.mjs'
+import {sendInstructions,commerce,checkChain,providerError} from './providers.mjs'
 import {publicView,publish} from './sync.mjs'
 import {project} from './project.mjs'
 
@@ -69,26 +69,32 @@ test('review, cooldown, shipping and carried balance never authorize payment',as
   assert.equal(shipping,0)
   assert.ok(!s.pending)
 })
-test('wrong payee, stale quote, bad currency, changing price and confirmed orders fail closed',async()=>{
-  const {s,io,tick,advance}=fixture()
-  await advance(6)
-  const quote=await io.payment()
+test('wrong payee, bad currency and changing price persist a review hold',async()=>{
   for(const patch of [{recipient_address:key()},{currency:'SOL'},{amount:10.82},{order_id:'other'},{memo:'other'}]){
+    const {s,io,tick,advance}=fixture()
+    await advance(7)
+    const quote=await io.payment()
     io.payment=async()=>({...quote,...patch})
-    await assert.rejects(tick(),/CHIPS_/)
+    assert.equal(await tick(),'reconciliation required')
+    assert.match(s.hold,/PAYMENT_IDENTITY|PRICE_OR_LIMIT/)
     assert.ok(!s.pending)
   }
+})
+test('expiring quote waits for a refresh and confirmed orders cannot pay twice',async()=>{
+  const {s,io,tick,advance}=fixture()
+  await advance(6)
   io.order=async()=>({payment_ready:true,quote_expires_at:new Date(now).toISOString()})
-  await assert.rejects(tick(),/EXPIRING/)
+  assert.equal(await tick(),'quote pending')
   io.order=async()=>({payment_ready:true})
   io.payment=async()=>({status:'confirmed'})
-  await tick()
+  await tick(62000)
+  await tick(62001)
   assert.equal(s.hold,'external payment')
   assert.ok(!s.pending)
 })
 test('uncertain finalized result pauses the original signature',async()=>{
   const {s,io,tick,advance}=fixture()
-  await advance(8)
+  await advance(9)
   io.receipt=async()=>({})
   await tick()
   assert.equal(s.entries.length,2)
@@ -99,7 +105,7 @@ test('uncertain finalized result pauses the original signature',async()=>{
 })
 test('payment, shipping, delivery, daily cap and privacy of all published routes',async t=>{
   const {s,io,tick,advance}=fixture()
-  await advance(9)
+  await advance(10)
   assert.equal(s.credits,19190000)
   io.order=async()=>({status:'Shipped'})
   await tick()
@@ -131,7 +137,7 @@ test('database rollback, restart and refusal to replace history',async t=>{
   await locked(db,s=>assert.equal(s.pending.sig,'original'))
   await assert.rejects(locked(db,()=>{},fresh(config)),/INITIALIZED/)
   const {s,advance}=fixture()
-  await advance(9)
+  await advance(10)
   const view=publicView(s,config)
   const send=async()=>Response.json({content:Buffer.from(JSON.stringify(view)).toString('base64'),sha:'test'})
   await assert.rejects(publish(publicView(fresh(config),config),'',send),/HISTORY/)
@@ -157,7 +163,7 @@ test('partner adapter locks endpoint and preserves idempotency header',async()=>
 
 test('payment registration survives a wallet retry without creating another attempt',async()=>{
   const {io,s,advance,tick}=fixture()
-  await advance(7)
+  await advance(8)
   assert.ok(s.active.prepared)
   io.payment=async()=>{throw Error('duplicate registration')}
   await tick()
@@ -165,9 +171,10 @@ test('payment registration survives a wallet retry without creating another atte
 })
 test('changed quote revision after registration stops before signing',async()=>{
   const {io,s,advance,tick}=fixture()
-  await advance(7)
+  await advance(8)
   io.order=async()=>({payment_ready:true,quote_revision:2,status:'Created'})
-  await assert.rejects(tick(),/REFRESH_PAYMENT/)
+  assert.equal(await tick(),'reconciliation required')
+  assert.match(s.hold,/REFRESH_PAYMENT/)
   assert.ok(!s.pending)
 })
 
@@ -185,7 +192,7 @@ test('installed Pump SDK builds both fee claims and unwraps SOL offline',async()
 })
 test('approved queue rotates, then stops after all shipment allowances',async()=>{
   const {s,advance,io,tick}=fixture()
-  await advance(9)
+  await advance(10)
   io.order=async()=>({status:'Delivered'})
   await tick()
   io.claim=async()=>null
@@ -193,4 +200,81 @@ test('approved queue rotates, then stops after all shipment allowances',async()=
   c.destinations.nvidia.maxShipments=1
   assert.deepEqual(publicView(s,c).queue,[])
   assert.equal(await step(s,c,io,now+90000000),'waiting')
+})
+
+test('prelaunch probe reads only aggregate KPIs, without a signer or mint',async()=>{
+  let count=0
+  const read=async(url,headers,body)=>{
+    assert.equal(new URL(url).pathname,'/getPartnerKpis')
+    assert.equal(body,undefined)
+    assert.equal(headers['X-API-Key'],'test')
+    count++
+    return {success:true}
+  }
+  await assert.rejects(commerce({}, {},read).checkAccess(),/PARTNER_CREDENTIALS_REQUIRED/)
+  await commerce({}, {SP3ND_API_KEY:'test',SP3ND_API_SECRET:'local'},read).checkAccess()
+  assert.equal(count,1)
+})
+test('server error codes are allowlisted and rate limiting backs off',async()=>{
+  assert.equal(providerError(409,{error:{code:'CART_EXPIRED'}}),'CART_EXPIRED')
+  assert.equal(providerError(503,{error:'private data'}),'HTTP_503')
+  assert.equal(providerError(429,{}),'RATE_LIMITED')
+  const {s,io,tick}=fixture()
+  let tries=0
+  io.claim=async()=>{tries++;throw Error('CHIPS_RATE_LIMITED')}
+  assert.equal(await tick(),'retry scheduled')
+  await tick(1000)
+  assert.equal(tries,1)
+  await tick(60000)
+  assert.equal(tries,2)
+  assert.equal(s.retryAt,now+180000)
+})
+test('expired cart resets only before checkout and does not advance the office',async()=>{
+  const {s,io,tick,advance}=fixture()
+  await advance(5)
+  io.create=async()=>{throw Error('CHIPS_CART_EXPIRED')}
+  assert.equal(await tick(),'cart expired')
+  assert.equal(s.cursor,0)
+  assert.equal(s.active,undefined)
+  assert.equal(await tick(),'waiting')
+  io.claim=async()=>null
+  assert.equal(await tick(3600000),'cart reserved')
+})
+test('a lost payment preparation response polls and never retries the payment',async()=>{
+  const {s,io,tick,advance}=fixture()
+  await advance(7)
+  let calls=0
+  io.payment=async()=>{calls++;throw Error('timeout')}
+  assert.equal(await tick(),'payment pending')
+  await tick(61000)
+  await tick(1800001)
+  assert.equal(s.hold,'registration unresolved')
+  assert.equal(calls,1)
+  assert.ok(!s.pending)
+})
+test('restart with registration already reserved cannot replay a POST',async()=>{
+  const {s,io,advance}=fixture()
+  await advance(7)
+  let calls=0
+  const restart={...io,payment:async()=>{calls++}}
+  assert.equal(await step(JSON.parse(JSON.stringify(s)),config,restart,now),'payment pending')
+  assert.equal(calls,0)
+})
+test('offices rotate on final payment only, with no duplicate after clock rollback',async()=>{
+  const {s,io,advance}=fixture()
+  const c=structuredClone(config)
+  c.queue.push('openai')
+  c.destinations.openai=structuredClone(c.destinations.nvidia)
+  c.maxDaily=30000000
+  await advance(8)
+  assert.equal(publicView(s,c).queue[0],'nvidia')
+  await step(s,c,io,now)
+  await step(s,c,io,now)
+  assert.equal(publicView(s,c).queue[0],'openai')
+  io.order=async()=>({status:'Delivered'})
+  await step(s,c,io,now)
+  assert.equal(await step(s,c,io,now-3600000),'waiting')
+  io.claim=async()=>null
+  assert.equal(await step(s,c,io,now+3600000),'cart reserved')
+  assert.equal(s.active.office,'openai')
 })

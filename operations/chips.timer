@@ -2,9 +2,9 @@
 Description=Check CHIPS settlement and delivery progress
 
 [Timer]
-OnBootSec=30s
-OnUnitInactiveSec=90s
-AccuracySec=5s
+OnCalendar=*-*-* *:*:00 UTC
+Persistent=true
+AccuracySec=1s
 Unit=chips.service
 
 [Install]

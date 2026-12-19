@@ -11,12 +11,22 @@ const USDC=new PublicKey('EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v')
 const MEMO=new PublicKey('MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr')
 const SOL=NATIVE_MINT
 const ROUTER='JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4'
+const knownCodes=new Set([
+  'ORDER_NOT_PAYMENT_READY','ORDER_NOT_PAYABLE','PAYMENT_SETTLEMENT_IN_PROGRESS',
+  'PAYMENT_SETTLEMENT_UNKNOWN','IDEMPOTENCY_CONFLICT','PAYMENT_ATTEMPT_EXISTS','PAYMENT_ATTEMPT_INVALID',
+  'ORDER_CHANGED','PAYMENT_TOTAL_INVALID','PAYMENT_AMOUNT_INVALID','TEST_PAYMENT_UNSUPPORTED',
+  'QUOTE_EXPIRED','QUOTE_REVISION_MISMATCH','CART_EXPIRED','RATE_LIMITED'
+])
+export function providerError(status,data){
+  const code=data?.code || data?.error?.code || data?.error_code || data?.error
+  if(knownCodes.has(code))return code
+  return status===429?'RATE_LIMITED':'HTTP_'+status
+}
 async function request(url, headers, body, postStatus) {
   const response=await fetch(url,{method:body?'POST':'GET',headers,redirect:'error',
     signal:AbortSignal.timeout(15000),body:body?JSON.stringify(body):undefined})
-  check(response.ok,'HTTP_'+response.status)
-  const data=await response.json()
-  check(data.success!==false && !data.error,'PROVIDER')
+  const data=await response.json().catch(()=>null)
+  check(response.ok && data && data.success!==false && !data.error, providerError(response.status,data))
   if(postStatus && data.status!=='confirmed')check(postStatus===response.status,'UNEXPECTED_PAYMENT_RESPONSE')
   return data
 }
@@ -25,6 +35,11 @@ export function commerce(c,e,send=request) {
     {'Content-Type':'application/json','X-API-Key':e.SP3ND_API_KEY,'X-API-Secret':e.SP3ND_API_SECRET,
       ...(key?{'Idempotency-Key':key}:{})},body,status)
   return {
+    async checkAccess(){
+      check(e.SP3ND_API_KEY?.trim() && e.SP3ND_API_SECRET?.trim(),'PARTNER_CREDENTIALS_REQUIRED')
+      const result=await call('getPartnerKpis')
+      check(result?.success===true || (result?.gross_created!=null && result?.settled!=null),'PARTNER_RESPONSE')
+    },
     cart:async(asin,zip)=>(await call('createPartnerCart',{ship_to_country:'United States',
       ship_to_postal_code:zip,items:[{product_url:'https://www.amazon.com/dp/'+asin,quantity:1}]})).cart_id,
     create:async(body,key)=>(await call('createPartnerOrder',body,key)).order_id,

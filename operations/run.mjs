@@ -22,6 +22,11 @@ function external(path){
 }
 async function main(mode='--doctor'){
   const missing=need.filter(k=>!env[k])
+  if(mode==='--check-partner'){
+    await commerce({},env).checkAccess()
+    console.log('SP3ND accepted a read-only reporting request. Checkout and payment were not attempted.')
+    return
+  }
   if(mode==='--doctor'){
     console.log(missing.length?'Missing '+missing.join(', '):'Required settings present')
     console.log('Worker not started. No requests or transactions.')
@@ -48,7 +53,10 @@ async function main(mode='--doctor'){
   external(file)
   if(mode==='--status')return locked(file,s=>console.log({
     hold:s.hold||null,creditsMicroUSDC:s.credits,unconvertedLamports:s.lamports,
-    payments:s.boxes.length,pending:s.pending?.sig||null,review:!!s.active
+    payments:s.boxes.length,pending:s.pending?.sig||null,review:!!s.active,
+    lastCheck:s.claimHour==null?null:new Date(s.claimHour*3600000).toISOString(),
+    retryAfter:s.retryAt?new Date(s.retryAt).toISOString():null,
+    checkout:s.active?.registering?'checking payment registration':s.active?.prepared?'prepared':null
   }))
   check(env.CHIPS_PUBLISH_TOKEN && env.CHIPS_PUBLIC_MINT===config.mint,'PUBLISH_DISABLED')
   const sync=()=>locked(file,async s=>{
@@ -77,7 +85,7 @@ async function main(mode='--doctor'){
       return step(s,config,io)
     })
     console.log(result)
-    if(['waiting','carry forward','quote pending','reconciliation required'].includes(result))break
+    if(['waiting','carry forward','quote pending','reconciliation required','retry scheduled','payment pending'].includes(result))break
     if(result==='confirming')await wait(2500)
   }
   await sync()
