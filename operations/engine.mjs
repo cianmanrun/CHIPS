@@ -21,9 +21,14 @@ export function validate(c, offices) {
       PublicKey.isOnCurve(new PublicKey(c.fundingSender)) && c.fundingSender!==String(PublicKey.default),'FUNDING_SENDER')
   }else check(c.dedicatedCreator === true, 'DEDICATED_CREATOR_REQUIRED')
   check(/^[A-Z0-9]{10}$/.test(c.asin), 'ASIN')
-  for (const k of ['bags','minClaimLamports','reserveLamports','maxOrder','maxDaily','minUsdPerSol','minCheckout','maxSwapLamports'])
-    check(positive(c[k]), 'CONFIG_' + k)
-  check(c.maxDaily >= c.maxOrder && c.maxOrder >= c.minCheckout && c.minClaimLamports <= c.maxSwapLamports, 'BOUNDS')
+  check(['hourly-balance','limited'].includes(c.purchasePolicy??'limited'),'PURCHASE_POLICY')
+  const hourly=c.purchasePolicy==='hourly-balance'
+  if(hourly)check(c.fundingMode==='manual' && c.maxOrder==null && c.maxDaily==null &&
+    c.maxSwapLamports==null && c.maxOrders24h==null,'HOURLY_POLICY')
+  const required=['bags','minClaimLamports','reserveLamports','minUsdPerSol','minCheckout']
+  if(!hourly)required.push('maxOrder','maxDaily','maxSwapLamports')
+  for(const k of required)check(positive(c[k]),'CONFIG_'+k)
+  if(!hourly)check(c.maxDaily >= c.maxOrder && c.maxOrder >= c.minCheckout && c.minClaimLamports <= c.maxSwapLamports, 'BOUNDS')
   check(c.queue?.length && new Set(c.queue).size === c.queue.length, 'QUEUE')
   for (const id of c.queue) {
     const place = offices.find(o=>o.id===id)
@@ -36,7 +41,7 @@ export function validate(c, offices) {
   check(/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(c.email),'EMAIL')
 }
 export function fresh(c) {
-  return {mint:c.mint,treasury:c.treasury,fundingMode:c.fundingMode??'creator',fundingSender:c.fundingSender,credits:0,lamports:0,entries:[],boxes:[],cursor:0}
+  return {mint:c.mint,treasury:c.treasury,fundingMode:c.fundingMode??'creator',purchasePolicy:c.purchasePolicy??'limited',fundingSender:c.fundingSender,credits:0,lamports:0,entries:[],boxes:[],cursor:0}
 }
 // One writer for the entire operation. No order POST occurs until its key
 // and payload fingerprint are durable. No broadcast until bytes are durable.
@@ -55,7 +60,8 @@ export async function locked(file, fn, initial) {
 }
 const iso = t=>new Date(t).toISOString()
 function allowance(s,c,now) {
-  const spent = s.boxes.filter(b=>Date.parse(b.steps.paid)>now-86400000).reduce((a,b)=>a+b.cost,0)
+  if(c.purchasePolicy==='hourly-balance')return s.credits
+  const spent=s.boxes.filter(b=>Date.parse(b.steps.paid)>now-86400000).reduce((a,b)=>a+b.cost,0)
   return Math.min(c.maxOrder,c.maxDaily-spent,s.credits)
 }
 export function nextOffice(s,c) {
@@ -73,6 +79,7 @@ function settle(s,c,p,r) {
   } else if (p.kind==='swap'){
     check(r.sol===-p.amount && r.usdc>=p.floor && positive(r.usdc),'SWAP_DELTA')
     s.lamports-=p.amount
+    check(Number.isSafeInteger(s.credits+r.usdc),'CREDIT_OVERFLOW')
     s.credits+=r.usdc
     Object.assign(row,{lamports:p.amount,micro:r.usdc})
   } else {
@@ -83,6 +90,8 @@ function settle(s,c,p,r) {
     Object.assign(row,{n,micro:p.amount,office:a.office,bags:a.bags})
     s.boxes.push({n,office:a.office,asin:a.asin,bags:a.bags,cost:p.amount,remote:a.id,
       sig:p.sig,to:p.to,status:'paid',steps:{planned:a.at,quoted:p.quoted,paid:at}})
+    // Only a reconciled payment authorizes trying the next box this hour.
+    if(c.purchasePolicy==='hourly-balance')delete s.cartHour
     s.cursor=(c.queue.indexOf(a.office)+1)%c.queue.length
     delete s.active
   }
@@ -96,6 +105,7 @@ export async function step(s,c,io,now=Date.now()) {
   check(s.mint===c.mint && s.treasury===c.treasury,'IDENTITY')
   check((s.fundingMode??'creator')===(c.fundingMode??'creator') &&
     (c.fundingMode!=='manual'||s.fundingSender===c.fundingSender),'FUNDING_CHANGED')
+  check((s.purchasePolicy??'limited')===(c.purchasePolicy??'limited'),'POLICY_MISMATCH')
   if(s.retryAt>now && !s.pending)return 'retry scheduled'
   try{
     const result=await advance(s,c,io,now)
@@ -184,18 +194,35 @@ async function advance(s,c,io,now) {
     s.claimHour=hour
     if(tx){ s.pending={...tx,kind:'fee'}; return 'claim prepared' }
   }
+  const hourly=c.purchasePolicy==='hourly-balance'
   let spendable=s.lamports
+  if(hourly){
+    // The cutoff is the last closed UTC hour. A late finalized deposit is
+    // picked up on reconciliation. Never count a new deposit as old free SOL.
+    const cutoff=hour*3600000
+    const deferred=s.entries.filter(e=>e.type==='deposit' && Date.parse(e.at)>=cutoff)
+      .reduce((sum,e)=>sum+e.lamports,0)
+    const eligible=s.entries.filter(e=>e.type==='deposit' && Date.parse(e.at)<cutoff)
+      .reduce((sum,e)=>sum+e.lamports,0)
+    // Charge actual on-chain fees to the pool, not to a later unrelated transfer.
+    const fees=s.entries.reduce((sum,e)=>sum+(e.networkFee||0),0)
+    const converted=s.entries.filter(e=>e.type==='swap').reduce((sum,e)=>sum+e.lamports,0)
+    spendable=Math.min(spendable-deferred,eligible-converted-fees-c.reserveLamports-5000000)
+    if(!nextOffice(s,c).length || s.active?.registering || s.active?.prepared ||
+       s.active?.monitorSince!=null || hour<(s.batchHour??0))spendable=0
+    s.batchHour=Math.max(hour,s.batchHour??0)
+  }
   if(c.fundingMode==='manual' && spendable>=c.minClaimLamports)
     spendable=Math.min(spendable,Math.max(0,await io.balance()-c.reserveLamports-5000000))
   if(spendable>=c.minClaimLamports){
-    const amount=Math.min(spendable,c.maxSwapLamports)
+    const amount=hourly?spendable:Math.min(spendable,c.maxSwapLamports)
     s.pending={...await io.swap(amount),amount,kind:'swap'}
     return 'swap prepared'
   }
   const available=allowance(s,c,now)
   if(!s.active) {
     const office=nextOffice(s,c)[0]
-    if(!office || s.cartHour>=hour || available<c.minCheckout) return 'waiting'
+    if(!office || s.cartHour>=hour || (hourly && s.batchHour>hour) || available<c.minCheckout) return 'waiting'
     const estimate=await io.cart(c.asin,c.destinations[office].address.postalCode,c.bags)
     s.cartHour=hour
     check(positive(estimate?.amount) && estimate.expires>now,'INVALID_ESTIMATE')
@@ -232,6 +259,11 @@ async function advance(s,c,io,now) {
     }
     a.poll=now+60000
     return 'payment pending'
+  }
+  if(o.payment_ready===true && (o.requires_manual_quote===true ||
+    (o.checkout_role!=null && o.checkout_role!=='direct_payment'))){
+    s.hold='inconsistent checkout authorization'
+    return 'reconciliation required'
   }
   if (o.payment_ready!==true) {
     if(o.pricing_status==='shipping_selection_required'){

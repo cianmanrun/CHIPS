@@ -110,6 +110,18 @@ export const connection=url=>{
   check(new URL(url).protocol==='https:','HTTPS_RPC')
   return new Connection(url,{commitment:'finalized',disableRetryOnRateLimit:true})
 }
+// Build and validate exactly the same instruction plan for preflight and execution.
+// The probe takes a public key only, without loading a signer or sending a transaction.
+export async function probeSwap(conn,owner,amount,env={}){
+  check(positive(amount),'PROBE_AMOUNT')
+  return buildSwap(conn,owner,amount,env,1,async(ix,extra,tables,minBalance)=>{
+    const message=new TransactionMessage({payerKey:owner,recentBlockhash:String(PublicKey.default),instructions:[
+      ComputeBudgetProgram.setComputeUnitLimit({units:1000000}),...ix]}).compileToV0Message(tables)
+    const size=new VersionedTransaction(message).serialize().length
+    check(size<=1232,'OVERSIZE')
+    return {size,signatures:message.header.numRequiredSignatures}
+  })
+}
 export async function chain(c,e,signer) {
   const conn=connection(e.SOLANA_RPC)
   const pump=await checkChain(conn,c)
@@ -145,35 +157,7 @@ export async function chain(c,e,signer) {
       return ix?prepare(ix):null
     },
     async swap(amount){
-      // A fresh account controls exactly the WSOL input. Jupiter never
-      // receives the treasury signer. Discard all remote setup/cleanup ixs.
-      const temp=Keypair.generate(), user=temp.publicKey, src=ata(SOL,user)
-      const query=new URLSearchParams({inputMint:String(SOL),outputMint:String(USDC),amount:String(amount),
-        taker:String(user),destinationTokenAccount:String(dst),wrapAndUnwrapSol:'false',
-        slippageBps:'50',maxAccounts:'26',transactionVersion:'0'})
-      const q=await request('https://api.jup.ag/swap/v2/build?'+query,{'x-api-key':e.JUP_API_KEY})
-      const floor=Number(q.otherAmountThreshold)
-      check(q.inputMint===String(SOL) && q.outputMint===String(USDC) && q.swapMode==='ExactIn' &&
-        Number(q.inAmount)===amount && positive(floor) && BigInt(floor)*1000n>=BigInt(amount)*BigInt(c.minUsdPerSol) &&
-        BigInt(floor)*10000n>=BigInt(q.outAmount)*9950n,'SWAP_LIMIT')
-      const route=q.swapInstruction
-      check(route.programId===ROUTER,'ROUTER')
-      const keys=route.accounts.map(k=>({...k,pubkey:new PublicKey(k.pubkey)}))
-      check(keys.every(k=>!k.pubkey.equals(owner) && (!k.isSigner || k.pubkey.equals(user))) &&
-        [src,dst].every(address=>keys.some(k=>k.isWritable && k.pubkey.equals(address))),'ROUTE_ACCOUNTS')
-      const tables=await Promise.all(Object.keys(q.addressesByLookupTableAddress||{}).map(async a=>{
-        const t=await conn.getAddressLookupTable(new PublicKey(a))
-        check(t.value?.isActive(),'INVALID_LOOKUP')
-        return t.value
-      }))
-      const before=await conn.getAccountInfo(dst)
-      const minBalance=(before?unpackAccount(dst,before).amount:0n)+BigInt(floor)
-      const ix=[createAta(owner,src,user,SOL),createAta(owner,dst,owner,USDC),
-        SystemProgram.transfer({fromPubkey:owner,toPubkey:src,lamports:amount}),createSyncNativeInstruction(src),
-        new TransactionInstruction({programId:new PublicKey(ROUTER),keys,data:Buffer.from(route.data,'base64')}),
-        // SPL Token checks available funds even on a self-transfer.
-        transfer(dst,USDC,dst,owner,minBalance,6),createCloseAccountInstruction(src,owner,user)]
-      return {...await prepare(ix,[temp],tables,minBalance,amount),floor}
+      return buildSwap(conn,owner,amount,e,c.minUsdPerSol,prepare)
     },
     async pay(amount,memo){return prepare(sendInstructions(owner,new PublicKey(c.payee),amount,memo))},
     async receipt(p){
@@ -203,4 +187,37 @@ export async function chain(c,e,signer) {
       return {time:r.blockTime*1000,fee:m.fee,sol,usdc}
     }
   }
+}
+
+async function buildSwap(conn,owner,amount,e,minUsdPerSol,prepare){
+  const dst=ata(USDC,owner)
+  // A fresh account controls exactly the WSOL input. Jupiter never
+  // receives the treasury signer. Discard all remote setup/cleanup ixs.
+  const temp=Keypair.generate(), user=temp.publicKey, src=ata(SOL,user)
+  const query=new URLSearchParams({inputMint:String(SOL),outputMint:String(USDC),amount:String(amount),
+    taker:String(user),destinationTokenAccount:String(dst),wrapAndUnwrapSol:'false',
+    slippageBps:'50',maxAccounts:'26',transactionVersion:'0'})
+  const q=await request('https://api.jup.ag/swap/v2/build?'+query,e.JUP_API_KEY?{'x-api-key':e.JUP_API_KEY}:{})
+  const floor=Number(q.otherAmountThreshold)
+  check(q.inputMint===String(SOL) && q.outputMint===String(USDC) && q.swapMode==='ExactIn' &&
+    Number(q.inAmount)===amount && positive(floor) && BigInt(floor)*1000n>=BigInt(amount)*BigInt(minUsdPerSol) &&
+    BigInt(floor)*10000n>=BigInt(q.outAmount)*9950n,'SWAP_LIMIT')
+  const route=q.swapInstruction
+  check(route.programId===ROUTER,'ROUTER')
+  const keys=route.accounts.map(k=>({...k,pubkey:new PublicKey(k.pubkey)}))
+  check(keys.every(k=>!k.pubkey.equals(owner) && (!k.isSigner || k.pubkey.equals(user))) &&
+    [src,dst].every(address=>keys.some(k=>k.isWritable && k.pubkey.equals(address))),'ROUTE_ACCOUNTS')
+  const tables=await Promise.all(Object.keys(q.addressesByLookupTableAddress||{}).map(async a=>{
+    const t=await conn.getAddressLookupTable(new PublicKey(a))
+    check(t.value?.isActive(),'INVALID_LOOKUP')
+    return t.value
+  }))
+  const before=await conn.getAccountInfo(dst)
+  const minBalance=(before?unpackAccount(dst,before).amount:0n)+BigInt(floor)
+  const ix=[createAta(owner,src,user,SOL),createAta(owner,dst,owner,USDC),
+    SystemProgram.transfer({fromPubkey:owner,toPubkey:src,lamports:amount}),createSyncNativeInstruction(src),
+    new TransactionInstruction({programId:new PublicKey(ROUTER),keys,data:Buffer.from(route.data,'base64')}),
+    // SPL Token checks available funds even on a self-transfer.
+    transfer(dst,USDC,dst,owner,minBalance,6),createCloseAccountInstruction(src,owner,user)]
+  return {...await prepare(ix,[temp],tables,minBalance,amount),floor}
 }

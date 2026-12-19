@@ -2,6 +2,7 @@ import {readFileSync,statSync,realpathSync,existsSync} from 'node:fs'
 import {join,dirname,isAbsolute,relative} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {setTimeout as wait} from 'node:timers/promises'
+import {sign,verify,createPrivateKey,randomBytes} from 'node:crypto'
 import {deposits} from './deposits.mjs'
 import {sourceFor,readFees} from './fee-source.mjs'
 import {Keypair,PublicKey} from '@solana/web3.js'
@@ -12,7 +13,7 @@ import {publicView,publish} from './sync.mjs'
 process.umask(0o077)
 const root=realpathSync(join(dirname(fileURLToPath(import.meta.url)),'..'))
 const env=process.env
-const need=['CHIPS_CONFIG','CHIPS_DB','SOLANA_RPC','CHIPS_SIGNER','SP3ND_API_KEY','SP3ND_API_SECRET','JUP_API_KEY','CHIPS_PUBLISH_TOKEN']
+const need=['CHIPS_CONFIG','CHIPS_DB','SOLANA_RPC','CHIPS_SIGNER','SP3ND_API_KEY','SP3ND_API_SECRET','CHIPS_PUBLISH_TOKEN']
 const json=p=>JSON.parse(readFileSync(p,'utf8'))
 function external(path){
   check(path && isAbsolute(path),'PRIVATE_PATH')
@@ -22,7 +23,26 @@ function external(path){
   if(process.platform!=='win32')check(!(statSync(actual).mode&0o077),'PRIVATE_PERMISSIONS')
   return actual
 }
+function purchaseKey(owner){
+  check(process.platform==='win32' && !process.stdin.isTTY,'PRIVATE_PIPE')
+  const input=readFileSync(0)
+  try{
+    check(input.length===64,'SIGNER_LENGTH')
+    const key=Keypair.fromSecretKey(Uint8Array.from(input))
+    check(String(key.publicKey)===owner,'WRONG_SIGNER')
+    return key
+  }finally{input.fill(0)}
+}
 async function main(mode='--doctor'){
+  if(mode==='--test-pipe'){
+    const key=purchaseKey(env.CHIPS_TEST_OWNER)
+    const sk=createPrivateKey({format:'der',type:'pkcs8',key:Buffer.concat([
+      Buffer.from('302e020100300506032b657004220420','hex'),key.secretKey.slice(0,32)])})
+    const challenge=Buffer.concat([Buffer.from('CHIPS disposable local self-test only'),randomBytes(32)])
+    check(verify(null,challenge,sk,sign(null,challenge,sk)),'LOCAL_SIGNER')
+    console.log('Disposable local signer verified. No RPC.')
+    return
+  }
   const missing=need.filter(k=>!env[k])
   if(mode==='--quote'){
     const {pack,offices}=json(join(root,'data/state.json'))
@@ -100,8 +120,12 @@ async function main(mode='--doctor'){
     return sync()
   }
   check(!missing.length && env.CHIPS_ENABLE===config.mint,'NOT_ARMED')
-  const key=Keypair.fromSecretKey(Uint8Array.from(json(external(env.CHIPS_SIGNER))))
+  const viaPipe=env.CHIPS_SIGNER==='windows-purchase-pipe'
+  if(viaPipe)check(config.fundingMode==='manual' && config.purchasePolicy==='hourly-balance' &&
+    env.SP3ND_AGENT_PUBLIC_KEY && !existsSync(file+'.pause'),'WINDOWS_POLICY')
+  const key=viaPipe?purchaseKey(config.treasury):Keypair.fromSecretKey(Uint8Array.from(json(external(env.CHIPS_SIGNER))))
   const io={...await chain(config,env,key),...commerce(config,env)}
+  await io.checkAccess()
   await sync()
   // The timer also re-checks this switch on each invocation.
   for(let i=0;i<18;i++){

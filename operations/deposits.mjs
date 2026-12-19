@@ -19,8 +19,26 @@ export function depositRow(tx,signature,c){
   return {type:'deposit',at:new Date(tx.blockTime*1000).toISOString(),sig:signature,lamports,networkFee:0}
 }
 
+// Without a funding policy this is only a private observation, never ledger credit.
+export function observeDeposit(tx,sig,treasury) {
+  check(tx?.transaction?.signatures?.[0]===sig && tx.meta && positive(tx.blockTime),'DEPOSIT_RECEIPT')
+  const matches=tx.transaction.message.instructions.filter(ix=>
+    String(ix.programId)===String(SystemProgram.programId) && ix.parsed?.type==='transfer' &&
+    ix.parsed.info?.destination===treasury)
+  if(matches.length!==1)return null
+  const fundingSender=matches[0].parsed.info.source
+  const row=depositRow(tx,sig,{treasury,fundingSender})
+  return row?{sig:row.sig,at:row.at,lamports:row.lamports,sender:fundingSender}:null
+}
 export async function deposits(conn,c,cursor){
-  const account=new PublicKey(c.treasury)
+  check(c.fundingSender && c.fundingSender!==c.treasury,'FUNDING_SENDER')
+  return scan(conn,c.treasury,cursor,(tx,sig)=>depositRow(tx,sig,c))
+}
+export const observe=(conn,treasury,cursor)=>scan(conn,treasury,cursor,
+  (tx,sig)=>observeDeposit(tx,sig,treasury))
+
+async function scan(conn,treasury,cursor,parse){
+  const account=new PublicKey(treasury)
   const signatures=[]
   let before
   // Stop only on our durable cursor or the end of the RPC's available history.
@@ -38,7 +56,7 @@ export async function deposits(conn,c,cursor){
   for(const r of signatures.reverse()){
     if(r.err)continue
     const tx=await conn.getParsedTransaction(r.signature,{commitment:'finalized',maxSupportedTransactionVersion:0})
-    const row=depositRow(tx,r.signature,c)
+    const row=parse(tx,r.signature)
     if(row)rows.push(row)
   }
   return {rows,newest}

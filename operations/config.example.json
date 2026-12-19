@@ -3,6 +3,7 @@
   "treasury": "",
   "payee": "",
   "fundingMode": "manual",
+  "purchasePolicy": "hourly-balance",
   "fundingSender": "",
   "dedicatedCreator": false,
   "asin": "B072M1NC4M",
