@@ -214,10 +214,15 @@ async function buildSwap(conn,owner,amount,e,minUsdPerSol,prepare){
   }))
   const before=await conn.getAccountInfo(dst)
   const minBalance=(before?unpackAccount(dst,before).amount:0n)+BigInt(floor)
+  // RouteV2 can require a taker-owned output account even with a separate destination.
+  const takerOut=ata(USDC,user)
+  const needsOut=keys.some(k=>k.pubkey.equals(takerOut))
   const ix=[createAta(owner,src,user,SOL),createAta(owner,dst,owner,USDC),
+    ...(needsOut?[createAta(owner,takerOut,user,USDC)]:[]),
     SystemProgram.transfer({fromPubkey:owner,toPubkey:src,lamports:amount}),createSyncNativeInstruction(src),
     new TransactionInstruction({programId:new PublicKey(ROUTER),keys,data:Buffer.from(route.data,'base64')}),
     // SPL Token checks available funds even on a self-transfer.
-    transfer(dst,USDC,dst,owner,minBalance,6),createCloseAccountInstruction(src,owner,user)]
+    transfer(dst,USDC,dst,owner,minBalance,6),createCloseAccountInstruction(src,owner,user),
+    ...(needsOut?[createCloseAccountInstruction(takerOut,owner,user)]:[])]
   return {...await prepare(ix,[temp],tables,minBalance,amount),floor}
 }

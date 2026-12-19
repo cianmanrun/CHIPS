@@ -66,4 +66,8 @@ test('public deposit totals, receipts and funding filter stay distinct from Pump
   assert.equal(read('state').totals.claimedSol,0)
   assert.equal(read('transactions').counts.fee,1)
   assert.equal(read('transactions-all')[0].deposit,true)
+  project(folder,view)
+  assert.equal(read('transactions').counts.fee,1)
+  assert.equal(read('transactions').total,1)
+  assert.deepEqual(read('transactions').items,read('transactions-all'))
 })

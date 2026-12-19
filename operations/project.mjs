@@ -85,6 +85,11 @@ export function project(root,d){
   const meta=read('orders'), transactions=read('transactions')
   for(const o of meta.offices)o.count=offices.get(o.id).boxes
   transactions.treasury=treasury
+  // Rebuild the summary from this ledger, even when the source is a prior snapshot.
+  for(const k of Object.keys(transactions.counts)) transactions.counts[k]=0
+  transactions.total=txs.length
+  transactions.pages=Math.max(1,Math.ceil(txs.length/transactions.limit))
+  transactions.items=txs.slice().reverse().slice(0,transactions.limit)
   transactions.counts.all=txs.length
   for(const row of txs)transactions.counts[row.type]++
   write('state',st)
